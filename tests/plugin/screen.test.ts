@@ -1,4 +1,4 @@
-// The screen fits the plugin, no word is missing, and each engine model shows its own settings and nothing that is only for another one.
+// The screen fits the plugin, no word is missing, no description is too long, and each engine model shows its own settings and nothing that is only for another one.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { dsl, from, root } from "./engine.ts";
@@ -9,6 +9,10 @@ const module = new WebAssembly.Module(readFileSync(resolve(root, "dist/plugin.wa
 const entry = catalogEntry(descriptorOf(module), "soraoto-synth"), { screen, diagnostics } = readScreen(new TextDecoder().decode(files.get("ui/main.soraotoui")), profileOf(entry, new Set(names.filter((n) => /\.(?:png|webp)$/.test(n)))));
 const check = (name: string, wrong: string[]) => { if (wrong.length) process.exitCode = 1; console.log(`${wrong.length ? "FAIL" : "PASS"} ${name}${wrong.length ? `: ${wrong.join(", ")}` : ""}`); };
 check(`screen, read by ${dsl}`, diagnostics.map((d: any) => `${d.line}: ${d.message}`));
+
+// soraotoDSL takes no longer ones, because its answers for an agent have no room for them.
+const MOST = 220, texts = (p: any): [string, string][] => [[p.path, p.description ?? ""], ...(p.values ?? []).map((v: string, i: number) => [`${p.path}: ${v}`, p.values_about?.[i] ?? ""])];
+check("descriptions", [["the plugin", entry.about.description], ...Object.entries<string>(entry.presets_about), ...entry.parameters.filter((p: any) => !p.hidden).flatMap(texts)].filter(([, t]) => !t.trim() || t.length > MOST).map(([n]) => n));
 
 /** What the screen shows on all of its pages while a model is chosen. */
 function shownWith(model: string): Set<string> {

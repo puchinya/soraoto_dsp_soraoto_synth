@@ -30,16 +30,15 @@
 
 ## インストール
 
-1. [Releases](https://github.com/puchinya/soraoto_dsp_soraoto_synth/releases/latest)から`soraoto-synth.soraotoplug`をダウンロードします。
-2. 曲のファイルの隣の`plugins`フォルダに置きます。
+soraotoDSLに同梱されているので、入れる必要はありません。soraotoDSLは、[Releases](https://github.com/puchinya/soraoto_dsp_soraoto_synth/releases)のファイルを使います。
 
 自分で作るときは、[ビルド](#ビルド)を見てください。
 
 ## クイックスタート
 
-```soraoto
-import plugin SoraotoSynth from "./plugins/soraoto-synth.soraotoplug"
+`import`を書かずに、`SoraotoSynth`の名前で使います。
 
+```soraoto
 track Guitar { sound: SoraotoSynth.clean_guitar }
 track Bass { sound: SoraotoSynth.finger_bass }
 track Pad { sound: SoraotoSynth.warm_pad { filter_cutoff: 2400hz  amp_attack: 400ms } }
@@ -61,6 +60,7 @@ python3 tools/build_plugin.py
 | --- | --- |
 | `soraoto-synth.soraotoplug` | プラグイン |
 | `soraoto-synth.soraotoplug.sha256` | チェックサム |
+| `soraoto-synth.presets.json` | プリセットの値。soraotoDSLが音源の一覧を作るときに使う |
 | `THIRD_PARTY_LICENSES.txt` | 使っているもののライセンス |
 | `plugin.wasm` | 試験用のモジュール |
 

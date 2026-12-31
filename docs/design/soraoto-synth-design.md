@@ -34,6 +34,8 @@ crateの分け方と計算の方法は、[再生エンジンの設計](https://g
 
 `tools/build_plugin.py`は、`plugin.wasm`を入れた`dist/soraoto-synth.soraotoplug`を作る。同じソースからは同じバイト列になる。例のためのライブラリも同時に作ると、crateをまたぐ最適化が働かず、エンジンが受け取れない参照が残る。そのため、モジュールだけを指定して作る。画面と案内は、`plugin.wasm`の中のアーカイブにある。
 
+同じ場所に`soraoto-synth.presets.json`を置く。プラグインの中の記述子はプリセットの名前だけを持つため、値はこのファイルで渡す。リリースには両方を付け、soraotoDSLは同じ版の組を使う。
+
 生成物は`dist/`、`build/`とcargoの出力に置き、バイナリをコミットしない。
 
 音色の既定値はソースに置かず、`descriptor.json`と`presets.json`に置く。

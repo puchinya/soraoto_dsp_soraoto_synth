@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds dist/soraoto-synth.soraotoplug, and next to it its checksum and the licenses. Needs only Python and the Rust of rust-toolchain.toml."""
+"""Builds dist/soraoto-synth.soraotoplug, and next to it its checksum, the values of the presets and the licenses. Needs only Python and the Rust of rust-toolchain.toml."""
 import hashlib
 import json
 import os
@@ -50,6 +50,8 @@ def main() -> None:
     path = package(wasm)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     (DIST / f"{path.name}.sha256").write_text(f"{digest}  {path.name}\n")
+    # The descriptor in the plugin has only the names of the presets.
+    (DIST / f"{NAME}.presets.json").write_bytes((ROOT / "metadata/presets.json").read_bytes())
     (DIST / "THIRD_PARTY_LICENSES.txt").write_text(licenses(), "utf-8")
     print(f"{path.relative_to(ROOT)}: {path.stat().st_size} bytes, module {len(wasm)} bytes, sha256 {digest}")
 

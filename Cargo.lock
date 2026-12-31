@@ -4,35 +4,35 @@ version = 4
 
 [[package]]
 name = "acoustic-bass-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
 
 [[package]]
 name = "acoustic-guitar-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
 
 [[package]]
 name = "banjo-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
 
 [[package]]
 name = "electric-bass-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
 
 [[package]]
 name = "electric-guitar-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "instrument-demos"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acoustic-bass-core",
  "acoustic-guitar-core",
@@ -89,7 +89,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "mandolin-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
@@ -102,7 +102,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
 name = "piano-fit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "soraoto-synth-grand-piano",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "plucked-string-core"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "proc-macro2"
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "soraoto-synth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "soraoto-dsp",
@@ -217,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "soraoto-synth-acoustic-guitar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acoustic-guitar-core",
  "plucked-string-core",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "soraoto-synth-fretted"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "acoustic-bass-core",
  "banjo-core",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "soraoto-synth-grand-piano"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "soraoto-dsp",
@@ -250,7 +250,7 @@ dependencies = [
 
 [[package]]
 name = "soraoto-synth-physical"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "soraoto-dsp",
 ]
@@ -268,14 +268,14 @@ dependencies = [
 
 [[package]]
 name = "twelve-string-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
 
 [[package]]
 name = "ukulele-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
@@ -288,7 +288,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "upright-bass-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "plucked-string-core",
 ]
