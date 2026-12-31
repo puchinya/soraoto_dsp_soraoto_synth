@@ -19,7 +19,7 @@ Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git
 - Keep only the latest specification and design. Edit them in place; do not add `-v2`, amendment, or review files.
 - Put no version number in the filename of a specification, design, source, test, or data file.
 - The plugin's version is the workspace `version` in `Cargo.toml` only.
-- The product is unreleased: write no compatibility code, legacy shims, or migration steps.
+- Before 1.0 the owner does not ask for compatibility: write no compatibility code, legacy shims, or migration steps.
 - Write Markdown documents in Japanese. Files for AI agents (`AGENTS.md`, `CLAUDE.md`) and the guide inside the plugin (`metadata/archive/docs/guide.md`) are in English.
 
 ## Wording and terms

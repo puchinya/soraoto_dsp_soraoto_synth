@@ -30,11 +30,16 @@
 
 ## インストール
 
-まだ公開していません。公開後は、`soraoto-synth.soraotoplug`をReleasesからダウンロードできます。今は[ビルド](#ビルド)してください。
+1. [Releases](https://github.com/puchinya/soraoto_dsp_soraoto_synth/releases/latest)から`soraoto-synth.soraotoplug`をダウンロードします。
+2. 曲のファイルの隣の`plugins`フォルダに置きます。
+
+自分で作るときは、[ビルド](#ビルド)を見てください。
 
 ## クイックスタート
 
 ```soraoto
+import plugin SoraotoSynth from "./plugins/soraoto-synth.soraotoplug"
+
 track Guitar { sound: SoraotoSynth.clean_guitar }
 track Bass { sound: SoraotoSynth.finger_bass }
 track Pad { sound: SoraotoSynth.warm_pad { filter_cutoff: 2400hz  amp_attack: 400ms } }
