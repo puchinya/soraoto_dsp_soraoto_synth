@@ -20,12 +20,12 @@ export async function start(sampleRate = 48000): Promise<{ engine: any; synth: W
 
 export type Note = [beat: number, length: number, pitch: number, velocity: number, channel: number, articulation: number, expressions: unknown[]];
 
-/** Plays notes with one preset, a beat a second. Returns both channels. */
-export async function play({ engine, synth, rate }: Awaited<ReturnType<typeof start>>, preset: string, notes: Note[], seconds: number, memory: "shared" | "isolated" = "shared") {
+/** Plays notes with one preset, or with the default values and `params`, a beat a second. Returns both channels. */
+export async function play({ engine, synth, rate }: Awaited<ReturnType<typeof start>>, preset: string | undefined, notes: Note[], seconds: number, memory: "shared" | "isolated" = "shared", params: Record<string, unknown> = {}) {
   const song = await engine.load({
     tempo: [[0, null, 60, 60, 0]], length: seconds, master: 1, plugins: [{}], channels: [{ id: "a", source: 0, inserts: [] }, { id: "master" }],
     edges: [{ id: "e", from: 0, to: 1 }], tracks: [{ id: "a", instrument: 0, notes }],
-  }, [{ module: synth, preset, memory }]);
+  }, [{ module: synth, preset, memory, params }]);
   const out = [0, 1].map(() => new Float32Array(Math.ceil(seconds * rate / 128) * 128));
   let at = 0;
   await song.render({ onBlock: (...block: Float32Array[]) => { block.forEach((x, c) => out[c].set(x, at)); at += 128; } });
