@@ -1,0 +1,18 @@
+[package]
+name = "instrument-demos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+acoustic-bass-core.workspace = true
+upright-bass-core.workspace = true
+ukulele-core.workspace = true
+mandolin-core.workspace = true
+twelve-string-core.workspace = true
+banjo-core.workspace = true
+acoustic-guitar-core.workspace = true
+electric-guitar-core.workspace = true
+electric-bass-core.workspace = true
+plucked-string-core.workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "string-method"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Not a member of the product workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ukulele-core = { path = "../../crates/ukulele-core" }
+mandolin-core = { path = "../../crates/mandolin-core" }
+twelve-string-core = { path = "../../crates/twelve-string-core" }
+banjo-core = { path = "../../crates/banjo-core" }
+upright-bass-core = { path = "../../crates/upright-bass-core" }
+acoustic-bass-core = { path = "../../crates/acoustic-bass-core" }
+electric-bass-core = { path = "../../crates/electric-bass-core" }
+electric-guitar-core = { path = "../../crates/electric-guitar-core" }
+plucked-string-core = { path = "../../crates/plucked-string-core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,26 @@
+[package]
+name = "soraoto-synth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# The second one is for the examples.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soraoto-dsp.workspace = true
+soraoto-plugin-sdk.workspace = true
+soraoto-synth-acoustic-guitar = { path = "../acoustic-guitar" }
+soraoto-synth-fretted = { path = "../fretted" }
+soraoto-synth-grand-piano = { path = "../grand-piano" }
+soraoto-synth-physical = { path = "../physical" }
+
+[dev-dependencies]
+soraoto-plugin-sdk = { workspace = true, features = ["testing"] }
+
+serde_json = "1"
+
+[build-dependencies]
+soraoto-plugin-build.workspace = true

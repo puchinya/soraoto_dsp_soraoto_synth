@@ -1,0 +1,49 @@
+# Repository Agent Workflow
+
+This is the shared repository entry point for AI agents, including Codex and Claude Code. `CLAUDE.md` is only the Claude Code router and must defer to this file for shared rules.
+
+Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git` for local Git operations.
+
+## Scope and authority
+
+`soraoto_dsp_soraoto_synth` builds Soraoto Synth, the bundled instrument plugin (`.soraotoplug`) of [soraotoDSL](https://github.com/puchinya/soraoto_dsl). `soraoto_dsl` uses only the released file, never the sources here.
+
+- Start documentation lookup at [`docs/README.md`](docs/README.md).
+- [`docs/specs/`](docs/specs/) owns the product contract (WHAT), [`docs/design/`](docs/design/) the implementation decisions (HOW). Neither can redefine the soraotoDSL language or the Plugin ABI, which `soraoto_dsl` owns (`docs/specs/soraotoDSL/`).
+- [`metadata/descriptor.json`](metadata/descriptor.json) owns parameters, enum values and articulations; [`metadata/presets.json`](metadata/presets.json) owns presets. Do not copy their contents into documents.
+- The instruments themselves (guitars, basses, ukulele, mandolin, banjo) are the crates `crates/*-core`. They know nothing of the plugin; `crates/fretted` and `crates/acoustic-guitar` play them as engine models. They came from `soraoto_dsp_guitar_phys`, which is no longer developed: never look there for the current state.
+- `src/generated_*.rs` of `crates/acoustic-guitar-core` is written by `python3 tools/generate_acoustic_guitar.py`. Do not edit it by hand.
+
+## Documents and versions
+
+- Keep only the latest specification and design. Edit them in place; do not add `-v2`, amendment, or review files.
+- Put no version number in the filename of a specification, design, source, test, or data file.
+- The plugin's version is the workspace `version` in `Cargo.toml` only.
+- The product is unreleased: write no compatibility code, legacy shims, or migration steps.
+- Write Markdown documents in Japanese. Files for AI agents (`AGENTS.md`, `CLAUDE.md`) and the guide inside the plugin (`metadata/archive/docs/guide.md`) are in English.
+
+## Wording and terms
+
+- Use established DAW terms (Logic Pro official user guide first) in UI strings, messages, and guides.
+- Write コンピューター (never PC), デバイス, スマートフォン (never スマホ), and product terms (接続 / 切断 / 使用する, etc.).
+- Never promise the exact sound of a real product, and use no brand names for models or presets.
+
+## Engineering rules
+
+- **Plugin ABI:** the module is `no_std`, position-independent, with `simd128` and shared memory. Nothing is allocated while playing.
+- **SIMD is a rule:** write DSP loops with explicit SIMD wherever possible.
+- **Same bits:** every function gives the same bits on wasm32 and natively, and the same notes give the same bits after a reset.
+- **Small stack:** the engine has a stack of 64 KB. Build large states in place in zeroed memory (`Heap::take`, `init`).
+- **Load:** a new instrument is not heavier than `acoustic_guitar`, measured the same way.
+- **Loudness:** every preset is at -27 LUFS ±1.5, set with `master_gain`.
+- **Approval by ear:** a new or changed sound is done only when the owner has listened and approved it. Tests do not replace this.
+- After a change to `crates/*-core`, render the demos of every instrument (`cargo run --release -p instrument-demos`) before and after, and report which files changed.
+- Recordings and other audio are never part of this repository or the plugin.
+
+## Work and verification
+
+- Work follows an Issue and a pull request. Commit, push, merge, tag and publish only when the owner asked for it.
+- After any branch switch, run `rtk cargo clean` before building, here and in `experiments/string-method`.
+- Run what the change touches: `cargo test --workspace`, `python3 tools/build_plugin.py`, `node tests/plugin/sounds.test.ts` (also with `--isolated`), `node tests/plugin/screen.test.ts`, `node crates/grand-piano/recordings/recordings.test.ts`. Set `SORAOTO_DSL_DIR` to a built checkout of `soraoto_dsl`.
+- `tests/plugin/sounds.json` records every preset. A hash may change only for a sound that was meant to change.
+- Report each check as PASS, FAIL, NOT RUN, or BLOCKED with the command and result.

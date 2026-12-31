@@ -1,0 +1,20 @@
+# Build output
+target/
+/dist/
+/build/
+/samples_out/
+*.wasm
+*.soraotoplug
+*.sha256
+
+# Audio is never part of this repository.
+*.wav
+*.flac
+
+__pycache__/
+*.py[cod]
+node_modules/
+*.log
+.DS_Store
+/.claude/
+/.agent-state/

@@ -1,0 +1,11 @@
+[package]
+name = "soraoto-synth-acoustic-guitar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+acoustic-guitar-core.workspace = true
+plucked-string-core.workspace = true
+soraoto-dsp.workspace = true

@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "tools/instrument-demos", "tools/piano-fit"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# The plugin SDK of soraotoDSL.
+soraoto-dsp = { git = "https://github.com/puchinya/soraoto_dsl", rev = "d933511f993407df9a198da33a48739278966791" }
+soraoto-plugin-sdk = { git = "https://github.com/puchinya/soraoto_dsl", rev = "d933511f993407df9a198da33a48739278966791" }
+soraoto-plugin-build = { git = "https://github.com/puchinya/soraoto_dsl", rev = "d933511f993407df9a198da33a48739278966791" }
+# The guitars, basses and their relatives.
+plucked-string-core = { path = "crates/plucked-string-core" }
+acoustic-guitar-core = { path = "crates/acoustic-guitar-core" }
+electric-guitar-core = { path = "crates/electric-guitar-core" }
+electric-bass-core = { path = "crates/electric-bass-core" }
+acoustic-bass-core = { path = "crates/acoustic-bass-core" }
+upright-bass-core = { path = "crates/upright-bass-core" }
+ukulele-core = { path = "crates/ukulele-core" }
+mandolin-core = { path = "crates/mandolin-core" }
+twelve-string-core = { path = "crates/twelve-string-core" }
+banjo-core = { path = "crates/banjo-core" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+# The tests render minutes of audio.
+[profile.test]
+opt-level = 2
