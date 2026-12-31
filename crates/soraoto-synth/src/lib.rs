@@ -72,6 +72,30 @@ pub struct SoraotoSynth {
     synth: Synth,
 }
 
+/// Gain of each engine model, in the order of `engine_model`: with the default values every model is as loud as the
+/// specification asks. Measured with `cargo run --release -p soraoto-synth --example render -- --quiet --models`.
+#[rustfmt::skip]
+const LEVELS: [f32; 18] = [
+    1.52, // wavetable
+    3.75, // pluck
+    2.32, // tine
+    3.03, // bowed
+    1.54, // flute
+    2.45, // reed
+    2.17, // brass
+    2.05, // vocal
+    4.18, // concert_grand
+    1.45, // acoustic_guitar
+    2.32, // electric_guitar
+    2.23, // electric_bass
+    1.51, // acoustic_bass
+    1.23, // upright_bass
+    3.76, // ukulele
+    3.67, // mandolin
+    2.47, // twelve_string
+    3.13, // banjo
+];
+
 /// The value of `engine_model` for the concert grand.
 const PIANO: f32 = 8.0;
 /// The one for the acoustic guitar.
@@ -417,6 +441,7 @@ impl Synth {
     /// Chorus, width and level.
     #[inline(always)]
     fn finish(&mut self, x: [f32; 2], v: &Plain, gain: f32) -> [f32; 2] {
+        let gain = gain * LEVELS[v[p::ENGINE_MODEL] as usize];
         let chorus = ChorusSettings { mix: v[p::CHORUS_MIX], rate: v[p::CHORUS_RATE], depth: v[p::CHORUS_DEPTH], feedback: v[p::CHORUS_FEEDBACK] };
         let [l, r] = self.chorus.next(x, &chorus);
         let (mid, side) = ((l + r) * 0.5, (l - r) * 0.5 * v[p::OUTPUT_WIDTH]);

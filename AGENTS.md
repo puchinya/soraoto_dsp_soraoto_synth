@@ -35,7 +35,7 @@ Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git
 - **Same bits:** every function gives the same bits on wasm32 and natively, and the same notes give the same bits after a reset.
 - **Small stack:** the engine has a stack of 64 KB. Build large states in place in zeroed memory (`Heap::take`, `init`).
 - **Load:** a new instrument is not heavier than `acoustic_guitar`, measured the same way.
-- **Loudness:** every preset is at -27 LUFS ±1.5, set with `master_gain`.
+- **Loudness:** every preset and every engine model with its default values is at the level of [the product specification §5](docs/specs/soraoto-synth-spec.md#5-音量の基準): -24 LUFS ±0.5. Presets are set with `master_gain`, engine models with `LEVELS` in `crates/soraoto-synth/src/lib.rs`.
 - **Approval by ear:** a new or changed sound is done only when the owner has listened and approved it. Tests do not replace this.
 - After a change to `crates/*-core`, render the demos of every instrument (`cargo run --release -p instrument-demos`) before and after, and report which files changed.
 - Recordings and other audio are never part of this repository or the plugin.

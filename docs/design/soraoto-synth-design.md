@@ -44,7 +44,9 @@ crateの分け方と計算の方法は、[再生エンジンの設計](https://g
 
 音量とフィルタのエンベロープは、減衰と離鍵を、行き先の少し先を目標とする指数で下げる。設定した時間でちょうど着く。`concert_grand`は直線の減衰で録音に合わせてあるので、直線のままとする。
 
-プリセットの音量は`master_gain`でそろえる。1秒の音を4つ(BassはE1からG2、ほかはG3からC5)、ベロシティ0.7で鳴らし、最も大きい400 msのラウドネスの平均を-27 LUFSとする。`concert_grand`の音量がこの基準である。曲の側で音色ごとの音量差を埋めなくてよいようにするためで、`master_gain`の上限は4とする。
+音量の基準と測り方は[仕様の§5](../specs/soraoto-synth-spec.md#5-音量の基準)が定める。音源モデルごとの倍率は`crates/soraoto-synth/src/lib.rs`の`LEVELS`に置き、出力の段で`master_gain`に掛ける。彩度やコーラスより後なので、音色は変わらない。全モデルが既定の`master_gain`(0.5)で基準に合い、プリセットの`master_gain`は上限の4に収まる。
+
+合わせるときは`cargo run --release -p soraoto-synth --example render -- --quiet`で測る。`--models`を付けると、プリセットの代わりに既定値の全モデルを測る。表示する`chord`は、ベロシティ110の6音(ベースは2音)の和音のピークで、余裕を見るための参考値である。倍率を変えたら、そのモデルを使うプリセットの`master_gain`を逆数で直す。
 
 ## 3. 実行時の境界
 
@@ -54,7 +56,7 @@ crateの分け方と計算の方法は、[再生エンジンの設計](https://g
 
 ## 4. 調整の入力と測定
 
-基準はSalamander Grand Piano V3だけとする。識別、ライセンス、件数、合格条件は[製品仕様の§6](../specs/soraoto-synth-spec.md#6-実際のピアノに合わせる要件)に定める。
+基準はSalamander Grand Piano V3だけとする。識別、ライセンス、件数、合格条件は[製品仕様の§7](../specs/soraoto-synth-spec.md#7-実際のピアノに合わせる要件)に定める。
 
 分析ツール(`crates/grand-piano/salamander/`)は`--reference-dir <package-root>`を受け取る。そのフォルダには`SalamanderGrandPiano-V3+20200602.sfz`と相対パスの`samples/`が必要である。既存のNodeの仕組みだけを使い、通信せずに動く。命名からファイルを推測せず、SFZの内容を解析する。
 
@@ -101,7 +103,7 @@ SFZは、録音音高`21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63
 |---|---|
 | 識別とメタデータ | soraoto_dslの`tools/soraoto-abi/soraoto_abi_check.py` |
 | 録音との一致 | `recordings.test.ts`: 音量、離鍵、部分音、タッチ、揺れ、打音を、導いた数値と比べる |
-| 音の退行 | `tests/plugin/sounds.test.ts`: 全プリセットの音を記録と比べ、音量がそろっていることを確かめる |
+| 音の退行 | `tests/plugin/sounds.test.ts`: 全プリセットの音を記録と比べ、全プリセットと既定値の全モデルの音量が基準に合うことを確かめる |
 | 発音の動作 | 各crateの単体試験: 音程、ペダル、発音の再利用、クリック、休止 |
 | エンジンの中での動作 | `tests/plugin/sounds.test.ts --isolated`: メモリの種類によらない一致 |
 | 専用画面 | `tests/plugin/screen.test.ts`: 種類ごとに出るパラメータ |
