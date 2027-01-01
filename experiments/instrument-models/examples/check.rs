@@ -2,7 +2,7 @@
 //! The noise of the rendered files is for `tools/noise-audit`.
 #[path = "audition.rs"] #[allow(dead_code)] mod audition;
 use audition::{make, Note, Phrase, ALL};
-use instrument_models::{measure::{pitch, rms, slur_line, slurred, step, BURST, CLICK, DIP}, violin::Stroke, voice::Singers};
+use instrument_models::{measure::{high_part, pitch, rms, slur_line, slurred, step, BURST, CLICK, DIP}, violin::Stroke, voice::Singers};
 use pitch_check::{hz, judge, judge_struck};
 use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
 
@@ -86,14 +86,15 @@ fn slurs_released(name: &str, low: i32, high: i32) -> Vec<String> {
         (slurred > -20.0 && slurred > plain + 10.0).then(|| format!("{a}-{b} let go after {:.0}ms {slurred:+.0}dB ({plain:+.0}dB)", 1000.0 * t))
     }).collect()
 }
-/// The part of the sound from the sixth partial up, in dB, must grow by this much from soft to loud, in the mean of the notes.
-const BRIGHTER: f64 = 6.0;
+/// The part of the sound from the sixth partial up, in dB, must grow by this much from soft to loud, in the mean of the notes, and no note may get
+/// darker by more than this from one velocity to the next.
+const BRIGHTER: f64 = 6.0; const DARKER: f64 = 1.0;
 fn bright(name: &str, low: i32, high: i32) -> Vec<String> {
-    let keys: Vec<i32> = (low..=high).step_by(3).collect();
-    let high_part = |x: &[f32], f: f64| { let size = |f: f64| { let (mut a, mut b) = (0.0, 0.0); for (i, s) in x.iter().enumerate() { let h = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos(); let p = std::f64::consts::TAU * f * i as f64 / R; a += h * *s as f64 * p.cos(); b += h * *s as f64 * p.sin(); } a * a + b * b };
-        let p: Vec<f64> = (1..=24).map(|n| n as f64 * f).take_while(|f| *f < 20000.0).map(size).collect(); 10.0 * (p[5..].iter().sum::<f64>() / p.iter().sum::<f64>()).log10() };
-    let gain: Vec<f64> = side_by_side(&keys, |k| { let [soft, loud] = [0.3, 0.95].map(|vel| { let n = Note { at: 0.0, long: 1.0, midi: k, vel, stroke: Stroke::Detache }; let (_, mut p) = make(name, Some(&vec![n]), R); p.on(0, &n); let x = part(&mut *p, 1.0, R); let x = &x[24000..]; high_part(x, pitch(x, R, hz(k as f64)).0) }); vec![loud - soft] });
-    let mean = gain.iter().sum::<f64>() / gain.len() as f64; if mean < BRIGHTER { vec![format!("only {mean:+.1}dB")] } else { vec![] }
+    let keys: Vec<i32> = (low..=high).collect(); let loud = [0.3, 0.5, 0.7, 0.8, 0.95];
+    let all: Vec<(i32, Vec<f64>)> = side_by_side(&keys, |k| vec![(k, loud.iter().map(|vel| { let n = Note { at: 0.0, long: 1.0, midi: k, vel: *vel, stroke: Stroke::Detache }; let (_, mut p) = make(name, Some(&vec![n]), R); p.on(0, &n); let x = part(&mut *p, 1.0, R); let x = &x[24000..]; high_part(x, pitch(x, R, hz(k as f64)).0, R) }).collect())]);
+    let mean = all.iter().map(|(_, x)| x[x.len() - 1] - x[0]).sum::<f64>() / all.len() as f64;
+    let mut bad: Vec<String> = all.iter().flat_map(|(k, x)| (1..x.len()).filter(|i| x[*i] < x[i - 1] - DARKER).map(move |i| format!("{k} {:+.1}dB from {} to {}", x[i] - x[i - 1], loud[i - 1], loud[i]))).collect();
+    if mean < BRIGHTER { bad.push(format!("only {mean:+.1}dB from soft to loud")); } bad
 }
 /// Notes tongued or bowed anew while the one before still sounds or has just ended: no click in the first 30 ms.
 fn repeated(name: &str, low: i32, high: i32) -> Vec<String> {

@@ -50,3 +50,10 @@ pub fn slurred(before: &[f32], x: &[f32], alone: [f64; 2], lower: f64, rate: f64
 pub const DIP: f64 = -10.0;
 pub const BURST: f64 = 6.0;
 pub const CLICK: f64 = 5.0;
+/// The part of a note of `hz` from the sixth partial up, in dB.
+pub fn high_part(x: &[f32], hz: f64, rate: f64) -> f64 {
+    let tau = std::f64::consts::TAU;
+    let size = |f: f64| { let (mut a, mut b) = (0.0, 0.0); for (i, s) in x.iter().enumerate() { let h = 0.5 - 0.5 * (tau * i as f64 / x.len() as f64).cos(); let p = tau * f * i as f64 / rate; a += h * *s as f64 * p.cos(); b += h * *s as f64 * p.sin(); } a * a + b * b };
+    let p: Vec<f64> = (1..=24).map(|n| n as f64 * hz).take_while(|f| *f < 20000.0).map(size).collect();
+    10.0 * (p[5..].iter().sum::<f64>() / p.iter().sum::<f64>()).log10()
+}

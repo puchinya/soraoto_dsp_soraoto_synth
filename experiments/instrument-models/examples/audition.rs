@@ -87,7 +87,7 @@ pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
         let all = (0..n * ranks.len()).map(|i| { let mut w = Wind::new(ranks[i % ranks.len()].0, r); w.table = learnt[i % ranks.len()].table.clone(); w.vibrato = if plain() { 0.0 } else { sway }; (0, 0.0, w) }).collect();
         (phrase, Box::new(Blown { all, ranks: ranks.to_vec(), next: 0 }))
     };
-    let one = |k, root, sway| wind(sung(root), &[(k, 0, 1.0, 0.0)], 2, sway);
+    let one = |k, root, sway| wind(sung(root), &[(k, 0, 1.0, 0.0)], 1, sway);
     let bar = |k, root, fan: f32| -> Made { (struck(root, full), Box::new(Bars((0..16).map(|_| { let mut b = Bar::new(k, r as f32); b.fan_hz = fan; (0, b) }).collect(), 0))) };
     let pluck = |k, root, ranks: &[f32]| -> Made { let mut p = Plucked::new(k, r as f32); p.ranks = ranks.to_vec(); (struck(root, full), Box::new(p)) };
     let reeds = |phrase, mouth, tremble: f32, set| -> Made { (phrase, Box::new(Free((0..8).map(|_| { let mut v = Reeds::new(r as f32, mouth); v.tremble = if plain() { 0.0 } else { tremble }; (0, v) }).collect(), set, 0))) };
