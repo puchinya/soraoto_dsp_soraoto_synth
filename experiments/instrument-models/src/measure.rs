@@ -22,3 +22,11 @@ pub fn cell(midi: f64, x: &[f32], rate: f64) -> String {
     if r < 1e-3 { return "   silent                    ".into(); }
     format!("{:+5.0}c {} {:6.3} {:5.0}Hz {:3.0}ms |", cents(p, f), if c > 0.97 { "ok " } else { "BAD" }, r, bright(s, rate), onset(x, rate) * 1000.0)
 }
+/// A line of slurs between two keys: every interval up to an octave, up and down. A step that would leave the range goes the other way.
+pub fn slur_line(low: i32, high: i32, count: usize) -> Vec<i32> {
+    let mut v = vec![(low + high) / 2];
+    for step in [2, 5, -3, -7, 1, 12, -5, 4, -12, 3, 9, -1, -4, 7, -10, 6, 11, -8, -2, 10, -6, 8, -11, -9].into_iter().cycle().take(count - 1) {
+        let k = v[v.len() - 1]; v.push(if (low..=high).contains(&(k + step)) { k + step } else { k - step });
+    }
+    v
+}

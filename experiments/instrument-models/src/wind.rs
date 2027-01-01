@@ -180,19 +180,22 @@ pub struct Wind {
     pub vibrato: f32, pub vibrato_hz: f32, phase: f32, at: usize, lips: f32, force: f32, kick: f32, level: f32, now_level: f32,
     /// What changes at a note and must not jump: loudness, pitch of the player's end, samples in which the old modes die, the last sample and what is left of it.
     loud_now: f32, f_now: f32, dying: u32, was: [f32; 2], gap: [f32; 2], begins: bool,
-    /// Square of the pitch of the lips, how it moves with each sample of a slur, and for how many more: in step with the modes of the tube.
-    lip: [f32; 2], turning: u32,
     /// A jet: how steeply it goes from inside to outside when blown softly, how much more when blown hard, and how far it is set off the edge.
     pub edge: [f32; 3],
-    /// A slur on a brass instrument (`probe_slur`): how many periods long the other modes die, how much the lips buzz anew, and the times in
-    /// s in which the breath gives way and the modes die.
-    pub slur: [f32; 4],
+    /// A slur (`probe_slur`): for how long at most the note before fills what the new one still lacks, how long it then fades, both in
+    /// s, and how firmly the
+    /// new one is attacked. Only for brass, and for notes that hardly speak: elsewhere, or without it, the tube itself is changed while it
+    /// sounds.
+    pub slur: Option<[f32; 3]>,
+    /// The note before, while it still sounds under this one, its age in s and its last two samples. How loud this note is, and how loud
+    /// the one before was.
+    old: Option<Box<Wind>>, old_age: f32, old_was: [f32; 2], both: [f32; 2],
 }
 
 impl Wind {
     pub fn new(kind: Kind, out_rate: f64) -> Self {
         Self { kind, plan: plan(kind), rate: 2.0 * out_rate, air: Air::new(), half: Half::new(), rng: Rng::new(0x3e1d), on: false, target: 0.0, breath: 0.0, loud: 0.0, f: 440.0, age: 0, legato: false,
-            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, lip: [0.0; 2], turning: 0, slur: match kind { Trumpet => [9.0, 0.0, f32::INFINITY, 0.008], Trombone => [4.0, 0.0, f32::INFINITY, 0.008], Horn => [6.0, 0.0, f32::INFINITY, 0.015], _ => [2.5, 0.0, 0.008, 0.008] }, edge: [1.2, 2.0, 0.3] }
+            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, slur: Some(match kind { Kind::Horn | Kind::Bassoon => [0.15, 0.03, 1.0], Kind::Trombone => [0.06, 0.06, 1.5], Kind::Tuba => [0.03, 0.03, 1.5], _ => [0.06, 0.03, 1.5] }), old: None, old_age: 0.0, old_was: [0.0; 2], both: [0.0; 2], edge: [1.2, 2.0, 0.3] }
     }
 
     /// Practises notes, as a player does: finds the strength of the lips and the range of the breath with which a note speaks at every
@@ -218,8 +221,19 @@ impl Wind {
 
     pub fn note(&mut self, midi: i32, velocity: f64, legato: bool) {
         self.learn(&[midi]);
-        self.now = self.table.iter().position(|t| t.midi == midi).unwrap();
-        let slur = legato && self.on;
+        let from = self.now; self.now = self.table.iter().position(|t| t.midi == midi).unwrap();
+        let mut slur = legato && self.on; let mut attack = 1.0;
+        // Lips jump to a neighbouring mode when the tube changes under them, and so does any note that hardly speaks.
+        if let (true, Some(how)) = (slur, self.slur.filter(|_| self.plan.way == Way::Lips || !self.table[from].good || !self.table[self.now].good)) {
+            // A new note that starts as surely as one that is tongued, while the one before still sounds. Its breath rises from nothing:
+            // with that of the note before, the lips jump to another mode.
+            let mut w = Wind::new(self.kind, self.rate / 2.0);
+            (w.table, w.now, w.vibrato, w.vibrato_hz, w.phase, w.rng, w.edge, w.slur, w.noise) = (std::mem::take(&mut self.table), self.now, self.vibrato, self.vibrato_hz, self.phase, self.rng, self.edge, self.slur, self.noise);
+            w.both[1] = self.both[0];
+            // In a very quick line a third note would sound: what is left of it goes over smoothly.
+            if self.old.take().is_some() { w.was = self.old_was; }
+            let old = std::mem::replace(self, w); self.old = Some(Box::new(old)); self.old_age = 0.0; slur = false; attack = how[2];
+        }
         let was = self.at;
         let Learnt { modes, at, ratio, level, lips, low, high, .. } = &self.table[self.now];
         self.lips = *lips;
@@ -233,19 +247,17 @@ impl Wind {
         let mut modes = modes; modes[..=*at].rotate_right(1);
         let soft = (0.6 - velocity) / 0.4; self.ratio = ratio[1] + if soft > 0.0 { (ratio[0] - ratio[1]) * soft } else { (ratio[1] - ratio[2]) * soft };
         self.level = *level;
-        // Another register, or a horn whose whole length changes: what rang beside the note dies away.
-        if slur && (was != *at || self.plan.way == Way::Lips) { self.dying = ((if self.plan.way == Way::Lips { self.slur[0] as f64 } else { 1.5 } / self.f).max(0.012) * self.rate) as u32; }
+        // Another register: what rang beside the note dies away.
+        if slur && was != *at { self.dying = ((1.5 / self.f).max(0.012) * self.rate) as u32; }
         self.at = *at;
         self.air.tune(&modes, self.ratio, self.rate, if slur { (self.plan.turn * self.rate) as u32 } else if self.on { (0.004 * self.rate) as u32 } else { 0 });
         self.loud = velocity as f32;
-        let goal = (self.f * self.ratio) as f32 * self.lips; let goal = goal * goal; self.turning = (self.plan.turn * self.rate) as u32;
-        if slur { self.lip[1] = (goal - self.lip[0]) / self.turning as f32; } else { self.lip = [goal, 0.0]; }
         let v = force; self.force = v;
         self.target = match self.plan.way { Way::Reed => 0.50 + 0.28 * v, Way::Jet => 1.0, Way::Lips => 0.35 + 1.25 * v * v.sqrt() };
         self.legato = slur;
         if self.plan.way == Way::Reed { if !slur { self.age = 0; self.tongue = 1.0; self.breath *= 0.25; } }
         else {
-            self.age = 0; self.tongue = if slur { if self.plan.way == Way::Lips { self.slur[1] } else { 0.0 } } else { 1.0 };
+            self.age = 0; self.tongue = if slur { 0.0 } else { attack };
             if !slur { self.breath = 0.0; self.half = Half::new(); self.hp = [0.0; 4]; self.air.hush(); self.delay.iter_mut().for_each(|x| *x = 0.0); self.last = Default::default(); (self.x, self.v) = (0.0, 0.0); self.dying = 0; }
         }
         if !slur { self.begins = true; self.loud_now = self.loud; self.f_now = self.f as f32; }
@@ -265,7 +277,7 @@ impl Wind {
         let goal = if self.on { self.target * (1.0 + sway * 0.10) } else { 0.0 };
         self.breath += (goal - self.breath) * (dt / rise).min(1.0);
         let glide = dt / 0.004; self.loud_now += (self.loud - self.loud_now) * glide; self.f_now += (self.f as f32 - self.f_now) * glide;
-        if self.dying > 0 { self.dying -= 1; let lips = p.way == Way::Lips; self.air.quieten(0, 1.0 - dt / if lips { self.slur[3] } else { 0.004 }); if lips { self.breath *= 1.0 - dt / self.slur[2]; } }
+        if self.dying > 0 { self.dying -= 1; self.air.quieten(0, 1.0 - dt / 0.004); }
         let white = self.rng.next_bipolar();
         self.noise[0] += (white - self.noise[0]) * 0.25;
         self.noise[1] += (self.noise[0] - self.noise[1]) * 0.03;
@@ -332,8 +344,7 @@ impl Wind {
                 let delta = s * s * e.signum();
                 let (here, _) = self.air.process(flow);
                 // Lips that the breath blows open; they buzz a little below the note.
-                if self.turning > 0 { self.turning -= 1; self.lip[0] += self.lip[1]; if self.turning == 0 { let goal = (self.f * self.ratio) as f32 * self.lips; self.lip = [goal * goal, 0.0]; } }
-                let w = TAU as f32 * self.lip[0].sqrt() * (1.0 + sway * 0.004 - 0.02 * self.tongue) * dt;
+                let w = (TAU * self.f * self.ratio) as f32 * self.lips * (1.0 + sway * 0.004 - 0.02 * self.tongue) * dt;
                 let push = delta - self.x - self.v / p.reed_q as f32;
                 // The player buzzes the note before the tube answers.
                 let push = push + self.tongue * pm * 0.9 * (t * self.f as f32 * self.ratio as f32 * TAU as f32).sin_s();
@@ -362,7 +373,13 @@ impl Wind {
         // What still rang when a new note began goes on as it was moving and comes to rest within some ms.
         if self.begins { self.begins = false; let turn = self.was[0] - self.was[1]; self.gap = [self.was[0] + turn - y, turn]; }
         else { let k = 2.0 / (0.002 * self.rate as f32); self.gap[1] -= k * (2.0 * self.gap[1] + k * self.gap[0]); self.gap[0] += self.gap[1]; }
-        let y = y + self.gap[0]; self.was = [y, self.was[0]]; y
+        let y = y + self.gap[0]; self.was = [y, self.was[0]];
+        let dt = 2.0 / self.rate as f32; self.both[0] += (y.abs() - self.both[0]) * dt / 0.01;
+        let (Some(old), Some([stay, fade, _])) = (&mut self.old, self.slur) else { return y; };
+        // The note before fills only what the new one still lacks of its loudness.
+        self.old_age += dt; let t = ((self.old_age - stay) / fade).clamp(0.0, 1.0); let has = (self.both[0] / self.both[1].max(1e-9)).min(1.0);
+        let x = old.next() * (1.0 - has * has).sqrt() * (0.5 + 0.5 * (std::f32::consts::PI * t).cos_s()); self.old_was = [x, self.old_was[0]];
+        if t >= 1.0 { self.old = None; } y + x
     }
     pub fn info(&self) -> String { let t = &self.table[self.now]; format!("{} at {} ratio {:.3?} lips {:.2} breath {}-{}", if t.good { "good" } else { "POOR" }, t.at, t.ratio, t.lips, t.low, t.high) }
 }
