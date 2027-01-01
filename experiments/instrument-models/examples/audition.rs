@@ -8,8 +8,8 @@ const RATE: usize = 48000;
 const DIR: &str = "../../samples_out/physical";
 
 #[derive(Copy, Clone)]
-struct Note { at: f64, long: f64, midi: i32, vel: f64, stroke: Stroke }
-type Phrase = Vec<Note>;
+pub struct Note { pub at: f64, pub long: f64, pub midi: i32, pub vel: f64, pub stroke: Stroke }
+pub type Phrase = Vec<Note>;
 
 /// A soft long note, single notes, a slurred run, short ones, and a loud long note.
 fn sung(root: i32) -> Phrase {
@@ -38,7 +38,7 @@ fn held(root: i32, stroke: Stroke) -> Phrase {
     p
 }
 
-trait Player { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2]; }
+pub trait Player { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2]; }
 struct Bowed(Vec<(u64, Violin)>, bool);
 impl Player for Bowed {
     // A line is one bow arm: a slur goes on with the bow that is on the string.
@@ -73,12 +73,14 @@ impl Player for Sung {
     fn next(&mut self) -> [f32; 2] { let mut o = [0.0; 2]; for v in &mut self.0 { let x = v.1.next(); o[0] += x[0]; o[1] += x[1]; } o }
 }
 
-type Made = (Phrase, Box<dyn Player>);
-const ALL: [(&str, &str); 41] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("concert_flute", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "打たれる棒"), ("celesta", "打たれる棒"), ("kalimba", "打たれる棒"), ("music_box", "打たれる棒"), ("marimba", "打たれる棒"), ("xylophone", "打たれる棒"), ("vibraphone", "打たれる棒"), ("glockenspiel", "打たれる棒"), ("vocal_ah", "声"), ("choir_aah", "声")];
-fn make(name: &str) -> Made {
-    let r = RATE as f64; let full: &[i32] = &[-12, 0, 4, 7, 12];
+pub type Made = (Phrase, Box<dyn Player>);
+pub const ALL: [(&str, &str); 41] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("concert_flute", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "打たれる棒"), ("celesta", "打たれる棒"), ("kalimba", "打たれる棒"), ("music_box", "打たれる棒"), ("marimba", "打たれる棒"), ("xylophone", "打たれる棒"), ("vibraphone", "打たれる棒"), ("glockenspiel", "打たれる棒"), ("vocal_ah", "声"), ("choir_aah", "声")];
+/// The player of a preset with the phrase it is heard in, or with another one.
+pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
+    let (sung, struck, held) = (|k| ask.cloned().unwrap_or_else(|| sung(k)), |k, c: &[i32]| ask.cloned().unwrap_or_else(|| struck(k, c)), |k, s| ask.cloned().unwrap_or_else(|| held(k, s)));
+    let full: &[i32] = &[-12, 0, 4, 7, 12];
     let solo = |k, root, cents| -> Made { let mut v = Violin::of(k, r, false); v.vibrato = if plain() { 0.0 } else { cents }; (sung(root), Box::new(Bowed(vec![(0, v)], false))) };
-    let many = |stroke, n: usize| -> Made { (held(55, stroke), Box::new(Bowed((0..n).map(|i| { let mut v = Violin::new(r, true); v.seat(i as u32); v.vibrato = 14.0; (0, v) }).collect(), true))) };
+    let many = |stroke, n: usize| -> Made { (held(55, stroke), Box::new(Bowed((0..n).map(|i| { let mut v = Violin::new(r, true); v.seat(i as u32, 1.0); v.vibrato = 14.0; (0, v) }).collect(), true))) };
     let wind = |phrase: Phrase, ranks: &[(wind::Kind, i32, f32, f32)], n: usize, sway: f32| -> Made {
         // Every pipe of a kind learns its notes once.
         let learnt: Vec<Wind> = ranks.iter().map(|(k, step, ..)| { let mut w = Wind::new(*k, r); let mut notes: Vec<i32> = phrase.iter().map(|n| n.midi + step).collect(); notes.sort(); notes.dedup(); w.learn(&notes); for t in &w.table { if !t.good { println!("  {name}: {k:?} does not speak well: {}", t.midi); } } w }).collect();
@@ -107,8 +109,13 @@ fn make(name: &str) -> Made {
         _ => panic!("{name}"),
     }
 }
+/// Sounds that die away: their pitch is that of the lowest partial.
+pub fn dies_away(name: &str) -> bool { ALL.iter().any(|a| a.0 == name && matches!(a.1, "撥弦" | "打たれる棒")) }
+/// Sounds that go on after the release, so that later notes never sound alone.
+pub fn rings(name: &str) -> bool { matches!(name, "harp_glass" | "koto" | "shamisen" | "sitar" | "kalimba" | "music_box" | "marimba" | "xylophone" | "vibraphone" | "glockenspiel") }
 /// Starts and ends of the notes in the order of time.
-fn events(p: &Phrase) -> (Vec<(usize, bool, usize)>, usize) { let mut e: Vec<_> = p.iter().enumerate().flat_map(|(i, n)| [((n.at * RATE as f64) as usize, true, i), (((n.at + n.long) * RATE as f64) as usize, false, i)]).collect(); e.sort_by_key(|e| (e.0, e.1 && p[e.2].stroke != Stroke::Legato)); let end = e.last().unwrap().0 + 3 * RATE / 2; (e, end) }
+fn events(p: &Phrase) -> (Vec<(usize, bool, usize)>, usize) { let mut e: Vec<_> = p.iter().enumerate().flat_map(|(i, n)| [((n.at * RATE as f64) as usize, true, i), (((n.at + n.long) * RATE as f64) as usize, false, i)]).collect(); // A slur begins before the note it leaves ends, every other note after that.
+    e.sort_by_key(|e| (e.0, if !e.1 { 1 } else if p[e.2].stroke == Stroke::Legato { 0 } else { 2 })); let end = e.last().unwrap().0 + 3 * RATE / 2; (e, end) }
 fn new(p: &Phrase, player: &mut dyn Player) -> [Vec<f32>; 2] {
     let (e, end) = events(p); let mut o = [vec![], vec![]]; let mut k = 0;
     for t in 0..end { while k < e.len() && e[k].0 <= t { let i = e[k].2; if e[k].1 { player.on(i as u64, &p[i]); } else { player.off(i as u64); } k += 1; } let x = player.next(); o[0].push(x[0]); o[1].push(x[1]); }
@@ -151,20 +158,23 @@ fn main() {
     let presets: serde_json::Value = serde_json::from_str(include_str!("../../../metadata/presets.json")).unwrap();
     let jobs: Vec<_> = ALL.iter().filter(|a| want.is_empty() || want.iter().any(|w| w == a.0)).collect(); let next = AtomicUsize::new(0); let lines = Mutex::new(vec![]);
     std::thread::scope(|s| for _ in 0..5 { s.spawn(|| while let Some((name, _)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-        let (phrase, mut player) = make(name); let from = Instant::now(); let mut a = new(&phrase, &mut *player); let took = from.elapsed().as_secs_f64();
+        let (phrase, mut player) = make(name, None, r_()); let from = Instant::now(); let mut a = new(&phrase, &mut *player); let took = from.elapsed().as_secs_f64();
         let seconds = a[0].len() as f64 / RATE as f64; let bad = a.iter().flatten().filter(|x| !x.is_finite()).count();
         // The same phrase again on a second player: the same bits?
-        let same = { let (p, mut player) = make(name); let b = new(&p, &mut *player); (0..2).all(|c| a[c].iter().zip(&b[c]).all(|(x, y)| x.to_bits() == y.to_bits())) };
+        let same = { let (p, mut player) = make(name, None, r_()); let b = new(&p, &mut *player); (0..2).all(|c| a[c].iter().zip(&b[c]).all(|(x, y)| x.to_bits() == y.to_bits())) };
         // Every note of a line, as it is heard in the phrase.
         let mut heard = String::new();
         if phrase.windows(2).all(|w| w[1].at >= w[0].at + w[0].long - 1e-6) { for n in &phrase { if n.long < 0.2 { continue; } let at = |t: f64| ((n.at + t) * r_()) as usize; let x = &a[0][at(0.0)..at(n.long)]; let peak = x.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             let y = &a[0][at((n.long * 0.3).min(0.4))..at(n.long)]; let f = 440.0 * ((n.midi as f64 - 69.0) / 12.0).exp2(); let (p, sure) = instrument_models::measure::pitch(y, r_(), f); let c = instrument_models::measure::cents(p, f);
-            let ok = c.abs() < 25.0 && sure > 0.9; heard += &format!(" {}{}{:+.0}c/{:.2}/{:.2}", if ok { "" } else { "!!" }, n.midi, c, instrument_models::measure::rms(y), peak); } }
+            let ok = c.abs() < pitch_check::CENTS && sure > pitch_check::PERIODIC; heard += &format!(" {}{}{:+.0}c/{:.2}/{:.2}", if ok { "" } else { "!!" }, n.midi, c, instrument_models::measure::rms(y), peak); } }
         if plain() { lines.lock().unwrap().push(format!("{name} {}{heard}", if same { "" } else { "DIFFERENT BITS" })); continue; }
-        let mut o = old(&phrase, presets[*name]["id"].as_u64().unwrap() as u32);
+        // `NEW=1`: the files with the sound of today stay as they are.
+        let only = std::env::var("NEW").is_ok();
+        let mut o = if only { [vec![0.0; RATE], vec![0.0; RATE]] } else { old(&phrase, presets[*name]["id"].as_u64().unwrap() as u32) };
         let mut report = String::new();
-        for (which, s) in [("new", &mut a), ("old", &mut o)] { hall(s); let raw = loudness(s); let mut g = 10f64.powf((-23.0 - raw) / 20.0) as f32; let peak = s.iter().flatten().fold(0.0f32, |m, x| m.max(x.abs())); let limited = g * peak > 0.97; if limited { g = 0.97 / peak; }
-            s.iter_mut().flatten().for_each(|x| *x *= g); write(&format!("{name}_{which}"), s); report += &format!(" {which}: raw {raw:6.1} LUFS crest {:4.1} dB{} |", 20.0 * (peak as f64).log10() - raw, if limited { " peak-limited" } else { "" }); }
+        for (which, s) in [("new", &mut a), ("old", &mut o)] { if only && which == "old" { continue; } hall(s); let raw = loudness(s); let mut g = 10f64.powf((-23.0 - raw) / 20.0) as f32; let peak = s.iter().flatten().fold(0.0f32, |m, x| m.max(x.abs())); let limited = g * peak > 0.97; if limited { g = 0.97 / peak; }
+            s.iter_mut().flatten().for_each(|x| *x *= g); write(&format!("{name}_{which}"), s);
+            let score: Vec<_> = phrase.iter().map(|n| (n.at, n.long, n.midi)).collect(); fs::write(format!("{DIR}/{name}_{which}.json"), serde_json::json!({ "wav": format!("{name}_{which}.wav"), "struck": dies_away(name), "rings": rings(name), "notes": score }).to_string()).unwrap(); report += &format!(" {which}: raw {raw:6.1} LUFS crest {:4.1} dB{} |", 20.0 * (peak as f64).log10() - raw, if limited { " peak-limited" } else { "" }); }
         lines.lock().unwrap().push(format!("{name:18} native load {:5.2}% {} not finite {bad} |{report}{}{heard}", 100.0 * took / seconds, if same { "same bits" } else { "DIFFERENT BITS" }, if heard.is_empty() { "" } else { "\n      " }));
     }); });
     let mut lines = lines.into_inner().unwrap(); lines.sort(); println!("{}", lines.join("\n"));

@@ -1,6 +1,7 @@
 // Serves samples_out/physical on this machine only, with byte ranges so the players can seek.
 import { createServer } from 'node:http';
 import { createReadStream, statSync } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../samples_out/physical/', import.meta.url));
@@ -24,5 +25,6 @@ createServer((req, res) => {
   head['content-length'] = end - start + 1;
   res.writeHead(range ? 206 : 200, head);
   if (req.method === 'HEAD') return res.end();
-  createReadStream(root + name, { start, end }).pipe(res);
+  // Closes the file as well when the listener goes away, and ends the answer when the file cannot be read.
+  pipeline(createReadStream(root + name, { start, end }), res, () => {});
 }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}`));

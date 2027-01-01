@@ -5,9 +5,11 @@
 //!
 //! The bow is one point of friction. Rosin gets soft as it slides and heats up, so the friction falls while the string slips and
 //! recovers while it sticks. The force that holds the string to the bow is known in closed form, and friction only limits it.
+use crate::same::Same;
 use plucked_string_core::simd::F32x4;
 
-pub const LEN: usize = 2048;
+/// Enough for E1 at twice 96 kHz.
+pub const LEN: usize = 4096;
 const MASK: usize = LEN - 1;
 const GUARD: usize = 3;
 type V = F32x4;
@@ -29,7 +31,7 @@ impl Spec {
 }
 
 pub fn hz(midi: f64) -> f64 {
-    440.0 * ((midi - 69.0) / 12.0).exp2()
+    440.0 * ((midi - 69.0) / 12.0).exp2_s()
 }
 
 #[derive(Clone)]
@@ -141,7 +143,7 @@ impl Strings {
             stiff: v(&|z| 2.0 * z / (1.0 + ROLL)),
             z2: v(&|z| 2.0 * z),
             heat: zero,
-            cool: V::splat((1.0 - (-1.0 / (HEAT * rate)).exp()) as f32),
+            cool: V::splat((1.0 - (-1.0 / (HEAT * rate)).exp_s()) as f32),
             rolled: zero,
             roll: v(&|z| 0.5 / z * ROLL),
             back: zero,
@@ -172,19 +174,19 @@ impl Strings {
             let period = self.rate / f0;
             let (decay, decay_hf) = (self.spec[l].decay + h.touch[l], self.spec[l].decay_hf + h.touch_hf[l]);
             let high = (3.0 * f0).clamp(3000.0, 0.25 * self.rate);
-            let r2 = (-2.0 * decay_hf * (high * high - f0 * f0).max(0.0) / f0).exp().max(1e-4);
-            let cos_high = (std::f64::consts::TAU * high / self.rate).cos();
+            let r2 = (-2.0 * decay_hf * (high * high - f0 * f0).max(0.0) / f0).exp_s().max(1e-4);
+            let cos_high = (std::f64::consts::TAU * high / self.rate).cos_s();
             let a = if r2 > 0.99999 { 0.0 } else {
                 let q = (1.0 - r2 * cos_high) / (1.0 - r2);
                 (q - (q * q - 1.0).max(0.0).sqrt()).clamp(0.0, 0.97)
             };
             let w = std::f64::consts::TAU / period;
-            let at_f0 = (1.0 - a) / (1.0 - 2.0 * a * w.cos() + a * a).sqrt();
-            gain[l] = (-(decay + decay_hf * f0 * f0) / f0).exp().min(0.99999 * at_f0) / at_f0;
+            let at_f0 = (1.0 - a) / (1.0 - 2.0 * a * w.cos_s() + a * a).sqrt();
+            gain[l] = (-(decay + decay_hf * f0 * f0) / f0).exp_s().min(0.99999 * at_f0) / at_f0;
             low[l] = a;
-            let lag = (a * w.sin()).atan2(1.0 - a * w.cos()) / w;
+            let lag = (a * w.sin_s()).atan2_s(1.0 - a * w.cos_s()) / w;
             // The waves of the rolling run about five times as fast.
-            back[l] = (1.0 - (-5.2 / (h.beta[l] * period)).exp()) as f32;
+            back[l] = (1.0 - (-5.2 / (h.beta[l] * period)).exp_s()) as f32;
             let half = 0.5 * period;
             let bridge = (h.beta[l] * half).max(1.0);
             self.to_bridge.set(l, bridge);

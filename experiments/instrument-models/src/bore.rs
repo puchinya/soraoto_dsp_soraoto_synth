@@ -2,6 +2,7 @@
 //!
 //! The input impedance comes from the transfer matrices of short cylinders with viscous and thermal losses. Every peak becomes one
 //! mode, a resonator with one pole pair, so that the tube can be solved in the same sample as what drives it.
+use crate::same::Same;
 use plucked_string_core::simd::F32x4;
 use std::f64::consts::{PI, TAU};
 
@@ -13,7 +14,7 @@ pub struct Cx(pub f64, pub f64);
 impl std::ops::Add for Cx { type Output = Cx; fn add(self, o: Cx) -> Cx { Cx(self.0 + o.0, self.1 + o.1) } }
 impl std::ops::Mul for Cx { type Output = Cx; fn mul(self, o: Cx) -> Cx { Cx(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0) } }
 impl std::ops::Div for Cx { type Output = Cx; fn div(self, o: Cx) -> Cx { let d = o.0 * o.0 + o.1 * o.1; Cx((self.0 * o.0 + self.1 * o.1) / d, (self.1 * o.0 - self.0 * o.1) / d) } }
-impl Cx { pub fn abs(self) -> f64 { self.0.hypot(self.1) } }
+impl Cx { pub fn abs(self) -> f64 { (self.0 * self.0 + self.1 * self.1).sqrt() } }
 
 /// Pieces of the tube from the player to the open end: length and radius in m.
 pub type Shape = Vec<(f64, f64)>;
@@ -37,8 +38,8 @@ pub fn impedance(shape: &Shape, end: &End, f: f64) -> (Cx, Cx) {
     for (length, r) in shape.iter().rev() {
         let loss = 3.0e-5 * f.sqrt() / r;
         let g = Cx(loss * length, (w / C + loss) * length);
-        let (sh, ch) = ((g.0).sinh(), (g.0).cosh());
-        let (s, c) = g.1.sin_cos();
+        let (sh, ch) = ((g.0).sinh_s(), (g.0).cosh_s());
+        let (s, c) = g.1.sin_cos_s();
         let (cosh, sinh) = (Cx(ch * c, sh * s), Cx(sh * c, ch * s));
         let z = zc(*r);
         (p, u) = (cosh * p + sinh * Cx(z, 0.0) * u, sinh * Cx(1.0 / z, 0.0) * p + cosh * u);
@@ -67,7 +68,7 @@ pub fn modes(shape: &Shape, end: &End, open: bool, top: f64, count: usize) -> Ve
             let hz = 0.5 * (lo + hi);
             let peak = value(hz);
             let d = hz * 1e-3;
-            let phase = |v: Cx| v.1.atan2(v.0);
+            let phase = |v: Cx| v.1.atan2_s(v.0);
             let slope = (phase(value(hz - d)) - phase(value(hz + d))) / (2.0 * d);
             let flow = impedance(shape, end, hz).1;
             // The sign of the far end against this one.
@@ -86,19 +87,22 @@ pub const LANES: usize = 6;
 #[derive(Clone)]
 pub struct Air {
     gain: [[f32; 4]; LANES], a1: [[f32; 4]; LANES], a2: [[f32; 4]; LANES], out: [[f32; 4]; LANES],
-    y1: [[f32; 4]; LANES], ahead: [[f32; 4]; LANES], step: [[[f32; 4]; LANES]; 4], left: u32,
+    y1: [[f32; 4]; LANES], ahead: [[f32; 4]; LANES], step: [[[f32; 4]; LANES]; 4], goal: [[[f32; 4]; LANES]; 4], left: u32,
     pub coming: f32, pub at_once: f32, drive: f32,
 }
 
 impl Air {
     pub fn new() -> Self {
         let z = [[0.0; 4]; LANES];
-        Self { gain: z, a1: z, a2: z, out: z, y1: z, ahead: z, step: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0 }
+        Self { gain: z, a1: z, a2: z, out: z, y1: z, ahead: z, step: [z; 4], goal: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0 }
     }
     pub fn hush(&mut self) { let z = [[0.0; 4]; LANES]; (self.y1, self.ahead, self.coming, self.drive) = (z, z, 0.0, 0.0); }
-    /// Keeps only what sounds in mode `from` and lets mode `to` go on with it.
-    pub fn carry(&mut self, from: usize, to: usize) {
-        for s in [&mut self.y1, &mut self.ahead] { let x = s[from / 4][from % 4]; *s = [[0.0; 4]; LANES]; s[to / 4][to % 4] = x; }
+    /// Lets all modes but `but` die within a few ms, so that this one can take over.
+    pub fn quieten(&mut self, but: usize, keep: f32) {
+        let k = F32x4::splat(keep);
+        for l in 0..LANES { for s in [&mut self.y1[l], &mut self.ahead[l]] {
+            let stays = s[but % 4]; *s = (F32x4::load(s) * k).to_array(); if l == but / 4 { s[but % 4] = stays; }
+        } }
         self.coming = self.ahead.as_flattened().iter().sum();
     }
     /// Moves to these modes within `samples`; `ratio` shifts all of them.
@@ -112,7 +116,7 @@ impl Air {
             let x = 0.5 * PI * hz / (m.q * rate);
             let r = (1.0 - x) / (1.0 + x);
             to[0][l][k] = (0.5 * (1.0 - r * r) * m.peak) as f32;
-            to[1][l][k] = (2.0 * r * (TAU * hz / rate).cos()) as f32;
+            to[1][l][k] = (2.0 * r * (TAU * hz / rate).cos_s()) as f32;
             to[2][l][k] = (-r * r) as f32;
             to[3][l][k] = m.out as f32;
         }
@@ -123,7 +127,7 @@ impl Air {
             for (n, now) in [&self.gain, &self.a1, &self.a2, &self.out].into_iter().enumerate() {
                 for l in 0..LANES { for k in 0..4 { self.step[n][l][k] = (to[n][l][k] - now[l][k]) / samples as f32; } }
             }
-            self.left = samples;
+            (self.left, self.goal) = (samples, to);
         }
         self.at_once = self.gain.as_flattened().iter().sum();
     }
@@ -136,6 +140,8 @@ impl Air {
                 self.gain[l][k] += self.step[0][l][k]; self.a1[l][k] += self.step[1][l][k];
                 self.a2[l][k] += self.step[2][l][k]; self.out[l][k] += self.step[3][l][k];
             } }
+            // The sum of many small steps is not the goal, and a pole this close to the circle must not be off.
+            if self.left == 0 { [self.gain, self.a1, self.a2, self.out] = self.goal; }
             self.at_once = self.gain.as_flattened().iter().sum();
         }
         let (now, before) = (F32x4::splat(flow), F32x4::splat(self.drive));

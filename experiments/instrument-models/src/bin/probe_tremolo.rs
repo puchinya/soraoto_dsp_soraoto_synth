@@ -27,7 +27,7 @@ fn main() {
     let long: Vec<(f64, f64)> = NOTES.iter().flat_map(|n| [(0.45, 0), (0.95, 2)].map(|(vel, who)| { let x = play(*n, vel, who, None, Stroke::Detache); (rms(&x), first(&x, hz(*n))) })).collect();
     println!("note: share of clean periods / level in dB / level of the fundamental in dB, both against a long note");
     if std::env::args().nth(1).as_deref() != Some("scan") { let (s, o) = judge(None, &long); println!("{s:.3} {o}"); return; }
-    let mut jobs = vec![]; for sharp in [8.0, 16.0] { for keep in [0.9, 1.1] { for force in [0.35, 0.45, 0.55] { for speed in [1.7, 2.2, 2.8] { for place in [1.5, 1.8, 2.1] { jobs.push([sharp, keep, force, speed, place]); } } } } }
+    let mut jobs = vec![]; for sharp in [4.0, 8.0, 16.0] { for keep in [0.5, 0.9] { for force in [0.3, 0.45, 0.6, 0.8] { for speed in [1.7, 2.3, 3.0] { for place in [1.3, 2.1] { jobs.push([sharp, keep, force, speed, place]); } } } } }
     let (jobs, long, next) = (&jobs, &long, &std::sync::atomic::AtomicUsize::new(0));
     let mut rows: Vec<_> = std::thread::scope(|s| { let h: Vec<_> = (0..5).map(|_| s.spawn(move || { let mut v = vec![]; while let Some(j) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { let (s, o) = judge(Some(*j), long); v.push((s, format!("{s:.3} {o} <- {j:?}"))); } v })).collect(); h.into_iter().flat_map(|h| h.join().unwrap()).collect() });
     rows.sort_by(|a, b| b.0.total_cmp(&a.0)); for r in rows.iter().take(22) { println!("{}", r.1); }

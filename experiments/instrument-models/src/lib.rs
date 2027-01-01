@@ -4,14 +4,17 @@ pub mod bars;
 pub mod bore;
 pub mod free;
 pub mod measure;
+pub mod hands;
 pub mod plucked;
+pub mod same;
 pub mod strings;
 pub mod violin;
 pub mod voice;
 pub mod wind;
 
 use core::ptr::addr_of_mut;
-enum One { Bowed(violin::Violin), Wind(wind::Wind), Reeds(free::Reeds), Bar(bars::Bar), Plucked(plucked::Plucked), Sung(voice::Singers) }
+use plucked_string_core::{event::PlayEvent, string_wg::{Articulation, PickDirection}};
+enum One { Bowed(violin::Violin), Wind(wind::Wind), Reeds(free::Reeds), Bar(bars::Bar), Plucked(plucked::Plucked), Sung(voice::Singers), Guitar(Box<acoustic_guitar_core::GuitarEngine>, [[f32; 128]; 2], usize) }
 static mut ONE: Option<Box<One>> = None;
 
 /// One voice that holds a note, for `load.mjs`.
@@ -28,6 +31,13 @@ pub extern "C" fn setup(which: u32) {
         8 => { let mut p = plucked::Plucked::new(plucked::Kind::Harp, r as f32); p.note(1, 60.0, 0.7); One::Plucked(p) }
         9 => { let mut p = plucked::Plucked::new(plucked::Kind::Harp, r as f32); for i in 0..6 { p.note(i, 48.0 + 5.0 * i as f32, 0.7); } One::Plucked(p) }
         10 => { let mut p = plucked::Plucked::new(plucked::Kind::Sitar, r as f32); p.note(1, 61.0, 0.7); One::Plucked(p) }
+        // The acoustic guitar of the plugin with six strings, to compare with.
+        12 => {
+            let mut g = Box::new(acoustic_guitar_core::GuitarEngine::new_default()); g.prepare(r as f32, 128);
+            for (i, pitch) in [40.0, 47.0, 52.0, 56.0, 59.0, 64.0].into_iter().enumerate() { g.handle_event(PlayEvent::NoteOn { event_id: i as u64 + 1, pitch_semitones: pitch, velocity: 0.7, articulation: Articulation::Normal, string: Some(6 - i as u8), fret: None, pick_direction: PickDirection::Down, harmonic_node: 0 }); }
+            One::Guitar(g, [[0.0; 128]; 2], 128)
+        }
+        13 => wind(wind::Kind::Trombone, 50),
         _ => { let mut s = voice::Singers::new(r as f32, true, 4); s.note(60.0, 0.7, 0.0, false); One::Sung(s) }
     };
     unsafe { *addr_of_mut!(ONE) = Some(Box::new(one)) };
@@ -35,10 +45,19 @@ pub extern "C" fn setup(which: u32) {
 
 #[no_mangle]
 pub extern "C" fn run(blocks: u32) -> f32 {
-    let one = unsafe { (*addr_of_mut!(ONE)).as_mut().unwrap() };
     let mut sum = 0.0;
-    for _ in 0..blocks * 128 {
-        sum += match &mut **one { One::Bowed(v) => v.next()[0], One::Wind(v) => v.next(), One::Reeds(v) => v.next(), One::Bar(v) => v.next(), One::Plucked(v) => v.next()[0], One::Sung(v) => v.next()[0] };
-    }
+    for _ in 0..blocks * 128 { sum += next(); }
     sum
+}
+
+fn next() -> f32 {
+    let one = unsafe { (*addr_of_mut!(ONE)).as_mut().unwrap() };
+    match &mut **one { One::Bowed(v) => v.next()[0], One::Wind(v) => v.next(), One::Reeds(v) => v.next(), One::Bar(v) => v.next(), One::Plucked(v) => v.next()[0], One::Sung(v) => v.next()[0],
+        One::Guitar(g, out, at) => { if *at == 128 { let [l, r] = out; g.process_block(l, r); *at = 0; } *at += 1; out[0][*at - 1] } }
+}
+
+/// A number that differs if any bit of the next samples does, for `same.mjs`.
+#[no_mangle]
+pub extern "C" fn bits(blocks: u32) -> u32 {
+    (0..blocks * 128).fold(0x811c_9dc5, |h, _| (h ^ next().to_bits()).wrapping_mul(0x0100_0193))
 }

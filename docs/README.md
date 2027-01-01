@@ -32,6 +32,7 @@
 | 文書 | 内容 |
 | --- | --- |
 | [設計](design/soraoto-synth-design.md) | データの担当、配布物、ピアノの調整、検証 |
+| [音の検査の設計](design/sound-checks-design.md) | どの検査を、全部の音と特定のモデルのどちらにかけるか |
 | [音源モデルの設計](design/engine-models-design.md) | 呼び分けと状態の担当 |
 | [物理モデルの設計](design/physical-model-design.md) | 離散化、近似、SIMD |
 | [グランドピアノの設計](design/grand-piano-design.md) | 計算方法、検証の記録 |
