@@ -69,17 +69,31 @@ def main():
         made = pool.submit(run, [MADE / "examples/audition", *want], NEW="1")
         whole = pool.submit(run, [MADE / "examples/check", *want])
         code, text = made.result()
-        general["every file is written, twice with the same bits"] = (code or "DIFFERENT BITS" in text or "not finite 0 |" not in text, "\n".join(l for l in text.split("\n") if "DIFFERENT" in l))
+        general["the files are written"] = (code, text[-1500:])
+        rows = {m[1]: m for m in re.finditer(r"^(\w+) +native load .*?% (same bits|DIFFERENT BITS) not finite (\d+) \|", text, re.M)}
+        for name in want:
+            if name not in rows:
+                found[name].append(("the file", [], "NOT RUN"))
+            elif rows[name][2] != "same bits" or rows[name][3] != "0":
+                found[name].append(("the file", [], f"{rows[name][2]}, {rows[name][3]} samples not finite"))
         for name, rows in zip(want, pool.map(noise, want)):
             found[name] += rows
-        _, text = run([ROOT / "target/release/pitch-check", *[FILES / f"{n}_new.json" for n in want]])
-        name = None
+        code, text = run([ROOT / "target/release/pitch-check", *[FILES / f"{n}_new.json" for n in want]])
+        name, answers = None, {}
         for line in text.split("\n"):
             if m := re.match(r"(PASS|FAIL|NOT RUN) (\w+)_new:", line):
                 name = m[2]
+                answers[name] = m[1]
             elif name and line.startswith("     "):
                 found[name].append(("pitch in the phrase", [], line.strip()))
-        _, text = whole.result()
+        # Where all notes sound together, `check` judges them one by one and says so if it did not; here that is no fault.
+        for name in set(want) - set(answers):
+            found[name].append(("pitch in the phrase", [], "NOT RUN"))
+        # 1 is its answer for a wrong note, and for files in which no note sounds alone.
+        alone = [a for a in answers.values() if a != "NOT RUN"]
+        general["the pitch check came to its end"] = (code != (1 if "FAIL" in alone or not alone else 0) or len(answers) != len(want), text[-1500:])
+        together = sorted(n for n, a in answers.items() if a == "NOT RUN")
+        code, text = whole.result()
         name, seen = None, set()
         for line in text.split("\n"):
             if m := re.match(r"(PASS|FAIL) (\w+)$", line):
@@ -90,6 +104,7 @@ def main():
                 found[name].append((what, [], much))
         for name in set(want) - seen:
             found[name].append(("the whole range", [], "NOT RUN"))
+        general["the check of the whole range came to its end"] = (code not in (0, 1) or f" of {len(want)} pass" not in text, text[-1500:])
         for what, job in tools.items():
             code, text = job.result()
             general[what] = (code, text[-1500:])
@@ -121,6 +136,8 @@ def main():
     for what, (code, text) in general.items():
         failed += bool(code)
         print(f"{'FAIL' if code else 'PASS'} {what}" + (f"\n{text}" if code else ""))
+    if together:
+        print(f"In these phrases no note sounds alone, so their pitch is judged only in the whole range: {', '.join(together)}")
     print(f"{failed} failed" if failed else "all passed")
     sys.exit(1 if failed else 0)
 

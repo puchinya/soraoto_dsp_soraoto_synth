@@ -100,7 +100,7 @@ impl Violin {
         let hand = Hand { midi: spec.map(|s| s.open_midi), beta: [0.12; 4], touch: [0.0; 4], touch_hf: [0.0; 4] };
         let zero = V::splat(0.0);
         let mut v = Self { strings, kind, body, section, rate, hand, bows: [Bow { dir: 1.0, ..Default::default() }; 4], clock: 0, every: if section { 2 * CONTROL } else { CONTROL }, rng: Rng::new(0x5eed), wander: [0.0; 4],
-            speed: zero, speed_step: zero, press: zero, press_step: zero, noise: zero, half: Half::new(), pressure: 0.5, place: 0.0, vibrato: 0.0, vibrato_hz: 5.6, grip: grip(kind), shake: [16.0, 0.9, 0.8, 2.3, 2.1], slips: [0; 4], level: p.level, pass: 1.0 - (-std::f32::consts::TAU * 1.1 * p.body.bridge_hz / rate as f32).exp_s(), air: [[0.0; 2]; 2], even: vec![], only: None, swap: None, fade: 1.0, stage: Stage::new() };
+            speed: zero, speed_step: zero, press: zero, press_step: zero, noise: zero, half: Half::new(), pressure: 0.5, place: 0.0, vibrato: 0.0, vibrato_hz: 5.6, grip: grip(kind), shake: [16.0, 0.3, 1.4, 3.0, 2.2], slips: [0; 4], level: p.level, pass: 1.0 - (-std::f32::consts::TAU * 1.1 * p.body.bridge_hz / rate as f32).exp_s(), air: [[0.0; 2]; 2], even: vec![], only: None, swap: None, fade: 1.0, stage: Stage::new() };
         if !section { let x: Vec<f32> = (0..(0.15 * v.rate) as usize).map(|i| { let y = v.body.process(if i == 0 { 1.0 } else { 0.0 }, 0.0).1; y[0] + y[1] }).collect(); v.body.reset(); v.even = crate::hands::even(&x, v.rate as f32, 0.6); }
         if section { v.seat(0, 1.0); v.stage.tune(kind, out_rate as f32); }
         for l in 0..4 { v.bows[l].midi = v.hand.midi[l]; }
@@ -228,8 +228,8 @@ impl Violin {
             let tremolo = b.stroke == Stroke::Tremolo as u8;
             let above = ((b.midi - spec.open_midi) / 12.0).exp2_s();
             let beta = ((0.155 - 0.05 * loud) * (1.35 - 0.7 * self.place)).clamp(0.04, 0.3) * above.powf_s(0.25);
-            // The hair does not go further than the end of the fingerboard lets it.
-            let beta = if tremolo { (beta * self.shake[4]).min(0.25) } else { beta };
+            // The hair goes as far over the fingerboard as 27% of the open string, which is more of a stopped one.
+            let beta = if tremolo { (beta * self.shake[4]).min(0.27 * above) } else { beta };
             let mut speed = 0.055 * (loud * if self.kind == Kind::Bass { 1.95 } else { 2.35 } * (1.0 - 0.2 * ((b.midi - spec.open_midi - 3.0) / 6.0).clamp(0.0, 1.0))).exp_s() * (1.0 - 0.55 * ((b.midi - spec.open_midi - 9.0) / 14.0).clamp(0.0, 1.0)) * (1.0 + 0.06 * self.wander[l] * 4.0);
             if let Some(more) = self.even.get((b.wanted + 0.5) as usize) { speed *= *more as f64; }
             let steady = speed;
@@ -269,12 +269,14 @@ impl Violin {
             // The finger rolls below the note.
             let cents = deep * (sway - 0.35) + b.tune + 5.0 * self.wander[l];
             // The friction holds the string a little longer in each period. The player hears that and corrects it.
-            if b.count > 0 && b.on {
+            // Where a tremolo turns back, the period says nothing about the finger.
+            if b.count > 0 && b.on && !(tremolo && b.speed.abs() < 0.8 * speed.abs()) {
                 let wrong = 1200.0 * (b.heard / b.count as f64 * hz(self.hand.midi[l]) / self.rate).log2_s() - b.ear;
                 if wrong.abs() < 90.0 { b.ear += (wrong.clamp(-10.0, 90.0)) * (dt / 0.06).min(1.0); }
             }
             (b.heard, b.count) = (0.0, 0);
-            let cents = cents + b.ear;
+            // Measured: with the quick light bow the string sounds 4 cents above the finger.
+            let cents = cents + b.ear - if tremolo { 4.0 } else { 0.0 };
             let stopped = b.wanted > spec.open_midi + 0.2;
             let held = b.on || !stopped || b.lifted < 0.25;
             self.hand.beta[l] = beta;
@@ -392,7 +394,7 @@ impl Stage {
         let heard = |k: usize| self.ring[self.pos.wrapping_sub(self.late[k]) & 1023][k] * self.gain[k];
         let [l, r] = [heard(0) + heard(2), heard(1) + heard(3)];
         // A microphone in the middle holds the two sides together.
-        let out = [l + 0.2 * r, r + 0.2 * l];
+        let out = [l + 0.15 * r, r + 0.15 * l];
         self.pos = self.pos.wrapping_add(1);
         out
     }

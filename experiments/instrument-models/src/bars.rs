@@ -15,7 +15,7 @@ fn plan(k: Kind) -> Plan {
         Marimba => Plan { ratios: [1.0, 3.95, 9.24, 16.3, 24.2, 33.5, 2.6, 6.1], t60: 1.7, fall: 0.95, mode_fall: 1.0, mass: 0.030, stiff: 1.6e5, bar_kg: 0.35, at: 0.46, tube: 1.0, knock: 0.25, room: 0.3 },
         Xylophone => Plan { ratios: [1.0, 3.0, 6.3, 10.8, 16.5, 23.4, 2.2, 5.1], t60: 0.75, fall: 0.8, mode_fall: 0.6, mass: 0.022, stiff: 6.0e6, bar_kg: 0.16, at: 0.40, tube: 0.7, knock: 0.5, room: 0.3 },
         Vibraphone => Plan { ratios: [1.0, 4.0, 10.2, 17.5, 26.0, 35.0, 2.9, 6.8], t60: 9.0, fall: 0.6, mode_fall: 1.1, mass: 0.028, stiff: 4.0e5, bar_kg: 0.30, at: 0.44, tube: 0.9, knock: 0.08, room: 0.2 },
-        Glockenspiel => Plan { ratios: free, t60: 10.0, fall: 0.45, mode_fall: 0.55, mass: 0.012, stiff: 6.0e6, bar_kg: 0.09, at: 0.36, tube: 0.0, knock: 0.15, room: 0.1 },
+        Glockenspiel => Plan { ratios: free, t60: 10.0, fall: 0.45, mode_fall: 0.55, mass: 0.012, stiff: 1.5e6, bar_kg: 0.09, at: 0.36, tube: 0.0, knock: 0.15, room: 0.1 },
         Celesta => Plan { ratios: free, t60: 3.4, fall: 0.6, mode_fall: 0.9, mass: 0.008, stiff: 6.0e5, bar_kg: 0.10, at: 0.42, tube: 0.8, knock: 0.25, room: 0.5 },
         MusicBox => Plan { ratios: tongue, t60: 4.0, fall: 0.7, mode_fall: 0.6, mass: 0.0, stiff: 0.0, bar_kg: 0.01, at: 0.96, tube: 0.0, knock: 0.35, room: 0.8 },
         Kalimba => Plan { ratios: [1.0, 5.6, 14.7, 27.0, 2.9, 8.7, 0.0, 0.0], t60: 1.6, fall: 0.7, mode_fall: 0.8, mass: 0.0, stiff: 0.0, bar_kg: 0.01, at: 0.93, tube: 0.0, knock: 0.6, room: 1.0 },

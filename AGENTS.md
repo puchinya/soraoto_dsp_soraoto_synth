@@ -25,6 +25,7 @@ Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git
 ## Wording and terms
 
 - Use established DAW terms (Logic Pro official user guide first) in UI strings, messages, and guides.
+- In every document, UI string, Issue, pull request and message to the owner, use the established term of music or of DTM/DAW (GM categories included) before a description of your own or a literal translation: クロマチックパーカッション, not 打たれる棒; 持続音 and 減衰音, not 続く音 and 減衰する音; サワリ, not 駒のびりつき. Terms of acoustics come next. Only where no term exists, describe it in plain words.
 - Write コンピューター (never PC), デバイス, スマートフォン (never スマホ), and product terms (接続 / 切断 / 使用する, etc.).
 - Never promise the exact sound of a real product, and use no brand names for models or presets.
 

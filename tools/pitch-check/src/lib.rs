@@ -100,6 +100,8 @@ pub fn judge(x: &[f32], rate: f64, midi: f64) -> Verdict {
 
 /// A lowest partial weaker than this part of the whole sound does not carry the note.
 pub const LOWEST: f64 = 0.1;
+/// One weaker than this does not settle it alone: the sound must not repeat after a half or a third of the period either.
+pub const WEAK: f64 = 0.3;
 /// Judges one note of something that is struck or plucked and dies away. The partials of bars and stiff strings are no multiples of the
 /// lowest, so such a sound has no period; its pitch is that of the lowest partial. `x` begins with the attack.
 pub fn judge_struck(x: &[f32], rate: f64, midi: f64) -> Verdict {
@@ -131,6 +133,7 @@ pub fn judge_struck(x: &[f32], rate: f64, midi: f64) -> Verdict {
     // A string whose lowest partial is weak is heard by the period of the others. An octave is found there too.
     if share < LOWEST { let v = judge(&x[..n], rate, midi); return if v.fault.is_some() { Verdict { fault: Some("its lowest partial is missing"), ..v } } else { v }; }
     if i == 0 || i + 1 == strong.len() { return Verdict { cents: 0.0, periodic: 0.0, share, fault: Some("its lowest partial is missing") }; }
+    if share < WEAK { let v = judge(&x[..n], rate, midi); if v.cents > 600.0 && v.periodic > PERIODIC { return Verdict { share, ..v }; } }
     let l = |i: usize| libm::log2(strong[i].max(1e-30)); let (a, b, c) = (l(i - 1), l(i), l(i + 1));
     let at = f + (i as f64 - side as f64 + 0.5 * (a - c) / (a - 2.0 * b + c)) * step;
     let c = cents(at, f);
@@ -197,6 +200,7 @@ mod tests {
             let all = [(1.0, 0.5), (2.756, 1.0), (5.404, 0.5)];
             for off in [-50.0, -20.0, 0.0, 6.0, 20.0, 50.0] { let v = judge_struck(&bar(hz(midi + off / 100.0), &all), 48000.0, midi); assert!((v.cents - off).abs() < 2.0 && v.fault.is_none() == (off.abs() < 10.0), "{midi} {off}: {v:?}"); }
             assert!(judge_struck(&bar(hz(midi), &[(2.0, 1.0), (4.0, 0.5)]), 48000.0, midi).fault.is_some(), "{midi}");
+            for low in [0.03, 0.12, 0.15] { for k in [2.0, 3.0] { let x: Vec<f32> = tone(hz(midi), &[(1.0, low), (k, 1.0)], 0.0, 0.0).iter().enumerate().map(|(i, v)| v * (-(i as f32) / 12000.0).exp()).collect(); let v = judge_struck(&x, 48000.0, midi); assert!(v.fault.is_some(), "{midi} {low} {k} {v:?}"); } }
             assert_eq!(judge_struck(&vec![0.0; 48000], 48000.0, midi).fault, Some("silent"));
         }
     }

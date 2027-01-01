@@ -16,10 +16,10 @@ struct Plan {
     r0: f64, grow: f64, mouth: (f64, f64),
     /// From this note on the second register is used, so many semitones above the first.
     second: f64, jump: f64,
-    reed_hz: f64, reed_q: f64, zeta: f64, noise: f64, start: f64,
+    reed_hz: f64, reed_q: f64, zeta: f64, noise: f64, start: f64, /** Time of a slur from one note to the next in s. */ turn: f64,
 }
 fn plan(k: Kind) -> Plan {
-    let reed = Plan { way: Way::Reed, cutoff: 1500.0, r0: 0.0073, grow: 0.0, mouth: (0.0073, 0.0), second: 70.5, jump: 19.0, reed_hz: 2300.0, reed_q: 0.9, zeta: 0.40, noise: 0.02, start: 0.018 };
+    let reed = Plan { way: Way::Reed, cutoff: 1500.0, r0: 0.0073, grow: 0.0, mouth: (0.0073, 0.0), second: 70.5, jump: 19.0, reed_hz: 2300.0, reed_q: 0.9, zeta: 0.40, noise: 0.02, start: 0.018, turn: 0.012 };
     let jet = Plan { way: Way::Jet, cutoff: 2600.0, r0: 0.0095, grow: 0.0, second: 73.5, jump: 12.0, zeta: 1.0, noise: 0.10, start: 0.03, ..reed };
     let lips = Plan { way: Way::Lips, cutoff: 1300.0, r0: 0.0058, noise: 0.01, zeta: 0.3, reed_q: 7.0, start: 0.022, ..reed };
     match k {
@@ -37,7 +37,7 @@ fn plan(k: Kind) -> Plan {
         StoppedPipe => Plan { cutoff: 9000.0, r0: 0.0, second: 200.0, noise: 0.03, start: 0.03, ..jet },
         Trumpet => lips,
         Trombone => Plan { cutoff: 800.0, r0: 0.0069, start: 0.03, ..lips },
-        Horn => Plan { cutoff: 600.0, r0: 0.0054, start: 0.032, zeta: 0.26, ..lips },
+        Horn => Plan { cutoff: 600.0, r0: 0.0054, start: 0.032, zeta: 0.26, turn: 0.012, ..lips },
         Tuba => Plan { cutoff: 420.0, r0: 0.0092, start: 0.034, ..lips },
     }
 }
@@ -125,7 +125,7 @@ fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
         w.rng = Rng::new(seed as u64);
         w.table.push(t.clone());
         w.note(midi, v, false);
-        let slow = plan(kind).way == Way::Lips || f < 160.0;
+        let slow = plan(kind).way == Way::Lips || f < 200.0 || plan(kind).way == Way::Jet && !matches!(kind, Pipe | StoppedPipe);
         let from = (if plan(kind).way == Way::Reed { 0.25 } else if slow { 0.45 } else { 0.22 } * rate) as usize;
         let x: Vec<f32> = (0..(if slow { 0.9 } else { 0.42 } * rate) as usize).map(|_| w.next()).collect();
         let (p, sure) = crate::measure::pitch(&x[from..], rate, f);
@@ -151,8 +151,9 @@ fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
         // The player bends soft and hard notes back to their pitch.
         if !organ { for (i, v) in [(0, 0.2), (2, 1.0)] { let (p, sure, ..) = hear(&t, v, 0x3e1d); let off = f / p; if sure > 0.95 && crate::measure::cents(p, f).abs() < 60.0 { t.ratio[i] *= off; } } }
         let mut wrong = 0.0;
-        for (v, seed) in [(0.2, 1), (0.6, 2), (0.6, 3), (1.0, 4), (0.4, 5), (0.8, 6), (0.7, 7)] {
-            if organ && v != 0.6 { continue; }
+        for (v, seed) in [(0.2, 1), (0.6, 2), (0.6, 3), (1.0, 4), (0.4, 5), (0.8, 6), (0.7, 7), (0.9, 8), (1.15, 9), (1.15, 10), (1.15, 11)] {
+            // A jet is blown harder than it ever will be, so that it keeps away from the jump to the octave.
+            if organ && v != 0.6 || v > 1.0 && plan(kind).way != Way::Jet { continue; }
             // It can only get worse from here.
             if wrong >= best.0 { break; }
             let (p, sure, level, unsteady) = hear(&t, v, 0x77 * seed);
@@ -166,6 +167,10 @@ fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
     best.1
 }
 
+/// What was practised in this run, so that the checks do not practise it again for each player.
+#[cfg(not(target_arch = "wasm32"))]
+static KNOWN: std::sync::Mutex<Vec<(Kind, u64, Learnt)>> = std::sync::Mutex::new(vec![]);
+
 pub struct Wind {
     kind: Kind, plan: Plan, rate: f64, air: Air, half: Half, rng: Rng,
     on: bool, target: f32, breath: f32, loud: f32, f: f64, age: u32, legato: bool,
@@ -175,14 +180,19 @@ pub struct Wind {
     pub vibrato: f32, pub vibrato_hz: f32, phase: f32, at: usize, lips: f32, force: f32, kick: f32, level: f32, now_level: f32,
     /// What changes at a note and must not jump: loudness, pitch of the player's end, samples in which the old modes die, the last sample and what is left of it.
     loud_now: f32, f_now: f32, dying: u32, was: [f32; 2], gap: [f32; 2], begins: bool,
+    /// Square of the pitch of the lips, how it moves with each sample of a slur, and for how many more: in step with the modes of the tube.
+    lip: [f32; 2], turning: u32,
     /// A jet: how steeply it goes from inside to outside when blown softly, how much more when blown hard, and how far it is set off the edge.
     pub edge: [f32; 3],
+    /// A slur on a brass instrument (`probe_slur`): how many periods long the other modes die, how much the lips buzz anew, and the times in
+    /// s in which the breath gives way and the modes die.
+    pub slur: [f32; 4],
 }
 
 impl Wind {
     pub fn new(kind: Kind, out_rate: f64) -> Self {
         Self { kind, plan: plan(kind), rate: 2.0 * out_rate, air: Air::new(), half: Half::new(), rng: Rng::new(0x3e1d), on: false, target: 0.0, breath: 0.0, loud: 0.0, f: 440.0, age: 0, legato: false,
-            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, edge: [1.2, 2.0, 0.3] }
+            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, lip: [0.0; 2], turning: 0, slur: match kind { Trumpet => [9.0, 0.0, f32::INFINITY, 0.008], Trombone => [4.0, 0.0, f32::INFINITY, 0.008], Horn => [6.0, 0.0, f32::INFINITY, 0.015], _ => [2.5, 0.0, 0.008, 0.008] }, edge: [1.2, 2.0, 0.3] }
     }
 
     /// Practises notes, as a player does: finds the strength of the lips and the range of the breath with which a note speaks at every
@@ -193,10 +203,16 @@ impl Wind {
         #[cfg(target_arch = "wasm32")]
         let found: Vec<Learnt> = missing.iter().map(|n| practise(kind, rate, *n)).collect();
         #[cfg(not(target_arch = "wasm32"))]
+        let known: Vec<Learnt> = { let all = KNOWN.lock().unwrap(); missing.iter().filter_map(|n| all.iter().find(|k| (k.0, k.1, k.2.midi) == (kind, rate.to_bits(), *n)).map(|k| k.2.clone())).collect() };
+        #[cfg(not(target_arch = "wasm32"))]
+        let missing: Vec<i32> = missing.into_iter().filter(|n| !known.iter().any(|k| k.midi == *n)).collect();
+        #[cfg(not(target_arch = "wasm32"))]
         let found: Vec<Learnt> = std::thread::scope(|s| {
             let jobs: Vec<_> = missing.chunks(missing.len().div_ceil(6).max(1)).map(|c| s.spawn(move || c.iter().map(|n| practise(kind, rate, *n)).collect::<Vec<_>>())).collect();
             jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
         });
+        #[cfg(not(target_arch = "wasm32"))]
+        let found = { KNOWN.lock().unwrap().extend(found.iter().map(|t| (kind, rate.to_bits(), t.clone()))); [known, found].concat() };
         self.table.extend(found);
     }
 
@@ -212,22 +228,24 @@ impl Wind {
         // The soft lip on a reed takes high sound away, so the modes above the note answer less and it does not jump up.
         let soft = |i: usize| if self.plan.way == Way::Reed && i > *at { *lips as f64 } else { 1.0 };
         let modes: Vec<Mode> = modes.iter().enumerate().map(|(i, m)| Mode { peak: m.peak * soft(i), out: m.out.signum() * m.out.abs().min(3.0) * (m.hz / 1000.0) / (1.0 + (m.hz / self.plan.cutoff).powi(2)).sqrt(), ..*m }).collect();
-        self.f = modes[*at].hz;
+        self.f = modes[*at].hz; self.kick = 1.0 / modes[*at].peak as f32;
+        // The mode that carries the note always stands first. So the sound of a slur goes over into the new note, in another register too.
+        let mut modes = modes; modes[..=*at].rotate_right(1);
         let soft = (0.6 - velocity) / 0.4; self.ratio = ratio[1] + if soft > 0.0 { (ratio[0] - ratio[1]) * soft } else { (ratio[1] - ratio[2]) * soft };
         self.level = *level;
-        self.kick = 1.0 / modes[*at].peak as f32;
-        // Another register: the sound goes on in the mode that now carries the note.
-        if slur && (self.plan.way != Way::Reed || was != *at) { self.dying = ((1.5 / self.f).max(0.012) * self.rate) as u32; }
+        // Another register, or a horn whose whole length changes: what rang beside the note dies away.
+        if slur && (was != *at || self.plan.way == Way::Lips) { self.dying = ((if self.plan.way == Way::Lips { self.slur[0] as f64 } else { 1.5 } / self.f).max(0.012) * self.rate) as u32; }
         self.at = *at;
-        self.air.tune(&modes, self.ratio, self.rate, if slur && was != *at { (0.002 * self.rate) as u32 } else if slur { (0.012 * self.rate) as u32 } else if self.on { (0.004 * self.rate) as u32 } else { 0 });
+        self.air.tune(&modes, self.ratio, self.rate, if slur { (self.plan.turn * self.rate) as u32 } else if self.on { (0.004 * self.rate) as u32 } else { 0 });
         self.loud = velocity as f32;
+        let goal = (self.f * self.ratio) as f32 * self.lips; let goal = goal * goal; self.turning = (self.plan.turn * self.rate) as u32;
+        if slur { self.lip[1] = (goal - self.lip[0]) / self.turning as f32; } else { self.lip = [goal, 0.0]; }
         let v = force; self.force = v;
         self.target = match self.plan.way { Way::Reed => 0.50 + 0.28 * v, Way::Jet => 1.0, Way::Lips => 0.35 + 1.25 * v * v.sqrt() };
         self.legato = slur;
         if self.plan.way == Way::Reed { if !slur { self.age = 0; self.tongue = 1.0; self.breath *= 0.25; } }
         else {
-            // The breath gives way for a moment, so that the new note starts from its own mode.
-            self.age = 0; self.tongue = if slur && self.plan.way == Way::Jet { 0.35 } else { 1.0 };
+            self.age = 0; self.tongue = if slur { if self.plan.way == Way::Lips { self.slur[1] } else { 0.0 } } else { 1.0 };
             if !slur { self.breath = 0.0; self.half = Half::new(); self.hp = [0.0; 4]; self.air.hush(); self.delay.iter_mut().for_each(|x| *x = 0.0); self.last = Default::default(); (self.x, self.v) = (0.0, 0.0); self.dying = 0; }
         }
         if !slur { self.begins = true; self.loud_now = self.loud; self.f_now = self.f as f32; }
@@ -247,8 +265,7 @@ impl Wind {
         let goal = if self.on { self.target * (1.0 + sway * 0.10) } else { 0.0 };
         self.breath += (goal - self.breath) * (dt / rise).min(1.0);
         let glide = dt / 0.004; self.loud_now += (self.loud - self.loud_now) * glide; self.f_now += (self.f as f32 - self.f_now) * glide;
-        // The breath gives way for a moment, so that the new note starts from its own mode.
-        if self.dying > 0 { self.dying -= 1; let lips = p.way == Way::Lips; self.air.quieten(if lips { usize::MAX } else { self.at }, 1.0 - dt / 0.004); if p.way != Way::Reed { self.breath *= 1.0 - dt / if lips { 0.008 } else { 0.020 }; } }
+        if self.dying > 0 { self.dying -= 1; let lips = p.way == Way::Lips; self.air.quieten(0, 1.0 - dt / if lips { self.slur[3] } else { 0.004 }); if lips { self.breath *= 1.0 - dt / self.slur[2]; } }
         let white = self.rng.next_bipolar();
         self.noise[0] += (white - self.noise[0]) * 0.25;
         self.noise[1] += (self.noise[0] - self.noise[1]) * 0.03;
@@ -315,8 +332,9 @@ impl Wind {
                 let delta = s * s * e.signum();
                 let (here, _) = self.air.process(flow);
                 // Lips that the breath blows open; they buzz a little below the note.
-                let w = (TAU * self.f * self.ratio) as f32 * self.lips * (1.0 + sway * 0.004 - 0.02 * self.tongue) * dt;
-                let push = 1.0 * delta - self.x - self.v / p.reed_q as f32;
+                if self.turning > 0 { self.turning -= 1; self.lip[0] += self.lip[1]; if self.turning == 0 { let goal = (self.f * self.ratio) as f32 * self.lips; self.lip = [goal * goal, 0.0]; } }
+                let w = TAU as f32 * self.lip[0].sqrt() * (1.0 + sway * 0.004 - 0.02 * self.tongue) * dt;
+                let push = delta - self.x - self.v / p.reed_q as f32;
                 // The player buzzes the note before the tube answers.
                 let push = push + self.tongue * pm * 0.9 * (t * self.f as f32 * self.ratio as f32 * TAU as f32).sin_s();
                 self.v += w * push; self.x += w * self.v;

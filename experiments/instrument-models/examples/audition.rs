@@ -38,7 +38,7 @@ fn held(root: i32, stroke: Stroke) -> Phrase {
     p
 }
 
-pub trait Player { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2]; }
+pub trait Player: Send { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2]; }
 struct Bowed(Vec<(u64, Violin)>, bool);
 impl Player for Bowed {
     // A line is one bow arm: a slur goes on with the bow that is on the string.
@@ -74,7 +74,7 @@ impl Player for Sung {
 }
 
 pub type Made = (Phrase, Box<dyn Player>);
-pub const ALL: [(&str, &str); 41] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("concert_flute", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "打たれる棒"), ("celesta", "打たれる棒"), ("kalimba", "打たれる棒"), ("music_box", "打たれる棒"), ("marimba", "打たれる棒"), ("xylophone", "打たれる棒"), ("vibraphone", "打たれる棒"), ("glockenspiel", "打たれる棒"), ("vocal_ah", "声"), ("choir_aah", "声")];
+pub const ALL: [(&str, &str); 41] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("concert_flute", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "クロマチックパーカッション・エレピ"), ("celesta", "クロマチックパーカッション・エレピ"), ("kalimba", "クロマチックパーカッション・エレピ"), ("music_box", "クロマチックパーカッション・エレピ"), ("marimba", "クロマチックパーカッション・エレピ"), ("xylophone", "クロマチックパーカッション・エレピ"), ("vibraphone", "クロマチックパーカッション・エレピ"), ("glockenspiel", "クロマチックパーカッション・エレピ"), ("vocal_ah", "声"), ("choir_aah", "声")];
 /// The player of a preset with the phrase it is heard in, or with another one.
 pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
     let (sung, struck, held) = (|k| ask.cloned().unwrap_or_else(|| sung(k)), |k, c: &[i32]| ask.cloned().unwrap_or_else(|| struck(k, c)), |k, s| ask.cloned().unwrap_or_else(|| held(k, s)));
@@ -109,8 +109,22 @@ pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
         _ => panic!("{name}"),
     }
 }
+/// The players, pipes, reeds or singers that sound together in a preset, each alone: name, how many semitones it stands off the key, player.
+/// Only so can their pitch be judged.
+pub fn parts(name: &str, keys: &[i32], r: f64) -> Vec<(String, f64, Box<dyn Player>)> {
+    use wind::Kind as W;
+    let blown = |k: W, step: i32| -> (String, f64, Box<dyn Player>) { let mut w = Wind::new(k, r); w.learn(&keys.iter().map(|k| k + step).collect::<Vec<_>>()); (format!("{k:?}{step:+}"), step as f64, Box::new(Blown { all: vec![(0, 0.0, w)], ranks: vec![(k, step, 1.0, 0.0)], next: 0 })) };
+    match name {
+        "strings_wide" | "tremolo_strings" => (0..4).map(|who| { let mut v = Violin::new(r, true); v.seat(0, 1.0); v.only = Some(who); v.vibrato = 0.0; (format!("player {who}"), 0.0, Box::new(Bowed(vec![(0, v)], false)) as Box<dyn Player>) }).collect(),
+        "brass_pop" => vec![blown(W::Trumpet, 0), blown(W::Trombone, -12)],
+        "church_organ" => vec![blown(W::Pipe, 0), blown(W::Pipe, 12), blown(W::Pipe, 24), blown(W::StoppedPipe, -12)],
+        "accordion" => [0.0, 0.12, -0.10, -12.0].into_iter().enumerate().map(|(i, step)| (format!("reed {i}"), step as f64, Box::new(Free(vec![(0, Reeds::new(r as f32, false))], [(step, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], 0)) as Box<dyn Player>)).collect(),
+        "choir_aah" => (0..4).map(|who| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.0; s.only = Some(who); (format!("singer {who}"), s.off_by(who) as f64 / 100.0, Box::new(Sung(vec![(0, s)], 0.0, 0)) as Box<dyn Player>) }).collect(),
+        _ => vec![],
+    }
+}
 /// Sounds that die away: their pitch is that of the lowest partial.
-pub fn dies_away(name: &str) -> bool { ALL.iter().any(|a| a.0 == name && matches!(a.1, "撥弦" | "打たれる棒")) }
+pub fn dies_away(name: &str) -> bool { ALL.iter().any(|a| a.0 == name && matches!(a.1, "撥弦" | "クロマチックパーカッション・エレピ")) }
 /// Sounds that go on after the release, so that later notes never sound alone.
 pub fn rings(name: &str) -> bool { matches!(name, "harp_glass" | "koto" | "shamisen" | "sitar" | "kalimba" | "music_box" | "marimba" | "xylophone" | "vibraphone" | "glockenspiel") }
 /// Starts and ends of the notes in the order of time.
