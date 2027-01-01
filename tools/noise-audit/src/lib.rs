@@ -41,7 +41,8 @@ fn read_wav(path: &Path) -> Result<(f64, Vec<f64>, Vec<f64>), String> {
     let (mut at, mut form) = (12, None);
     while at + 8 <= d.len() {
         let size = u32::from_le_bytes(d[at + 4..at + 8].try_into().unwrap()) as usize;
-        let body = &d[at + 8..(at + 8 + size).min(d.len())];
+        if at + 8 + size > d.len() { return Err("the file is cut off".into()); }
+        let body = &d[at + 8..at + 8 + size];
         let u16_at = |i: usize| u16::from_le_bytes([body[i], body[i + 1]]) as usize;
         match &d[at..at + 4] {
             b"fmt " if body.len() >= 16 => {
@@ -345,6 +346,15 @@ mod tests {
     #[test]
     fn a_click_at_the_release_is_named_so() { finds(&["worst at the release"], |i, _, v| v + if i == RATE * 18 / 10 + 48 { 0.1 } else { 0.0 }); }
 
+    #[test]
+    fn a_file_that_is_cut_off_is_not_a_clean_one() {
+        let path = std::env::temp_dir().join(format!("noise-audit-cut-{}.wav", std::process::id()));
+        // A whole second is promised, and half of it is there.
+        let head = [&b"RIFF"[..], &96036u32.to_le_bytes(), b"WAVEfmt \x10\0\0\0\x01\0\x01\0", &48000u32.to_le_bytes(), &96000u32.to_le_bytes(), b"\x02\0\x10\0data", &96000u32.to_le_bytes()].concat();
+        std::fs::write(&path, [head, vec![0; 48000]].concat()).unwrap();
+        let read = read_wav(&path); std::fs::remove_file(&path).unwrap();
+        assert!(read.is_err_and(|e| e.contains("cut off")));
+    }
     #[test]
     fn a_broken_file_is_not_a_clean_one() {
         let path = std::env::temp_dir().join(format!("noise-audit-{}.wav", std::process::id()));

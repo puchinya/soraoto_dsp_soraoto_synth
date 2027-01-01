@@ -119,22 +119,21 @@ fn tube(k: Kind, midi: f64) -> (Vec<Mode>, usize) {
 const LIPS: f32 = 0.2;
 
 #[derive(Clone, Debug)]
-pub struct Learnt { pub midi: i32, modes: Vec<Mode>, at: usize, /** When blown softly, in the middle and hard. */ ratio: [f64; 3], pub level: f32, lips: f32, low: f32, high: f32, pub good: bool }
+pub struct Learnt { pub midi: i32, modes: Vec<Mode>, at: usize, /** When blown softly, in the middle and hard. */ ratio: [f64; 3], pub level: f32, lips: f32, low: f32, high: f32, /** How fast a lasting wave rises in the middle and hard, per second and unit of breath (lips). */ crest: [f32; 2], pub good: bool }
 
 fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
-    let mut t = swing(kind, rate, midi);
-    // The lips do not feel how the wave arrives at the bell, so they were judged without that. Only the loudness is what is heard.
+    let mut t = learn_to_hit(kind, rate, midi);
     if plan(kind).way == Way::Lips {
-        let mut w = Wind::new(kind, rate); w.table.push(t.clone()); w.note(midi, 0.6, false);
-        let x: Vec<f32> = (0..(0.9 * rate) as usize).map(|_| w.next()).collect();
-        t.level = (t.level * 0.12 / crate::measure::rms(&x[(0.45 * rate) as usize..]).max(1e-5) as f32).clamp(1e-3, 60.0);
+        t.crest = [0.65, 0.95].map(|v| { let mut w = Wind::new(kind, rate); w.plain = true; w.table.push(t.clone()); w.note(midi, v, false);
+        for _ in 0..(0.5 * rate) as usize { w.next(); } w.most = 0.0; for _ in 0..(0.2 * rate) as usize { w.next(); }
+        w.most / w.target * w.rate as f32 });
     }
     t
 }
-fn swing(kind: Kind, rate: f64, midi: i32) -> Learnt {
+fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
     let (modes, at) = tube(kind, midi as f64);
     let f = 440.0 * ((midi as f64 - 69.0) / 12.0).exp2_s();
-    let first = Learnt { midi, modes, at, ratio: [1.0; 3], level: 1.0, lips: 0.84, low: 0.0, high: 1.0, good: false };
+    let first = Learnt { midi, modes, at, ratio: [1.0; 3], level: 1.0, lips: 0.84, low: 0.0, high: 1.0, crest: [1.0; 2], good: false };
     let hear_from = |t: &Learnt, v: f64, seed: u32, astray: f64| {
         let mut w = Wind::new(kind, rate);
         w.plain = true; w.rng = Rng::new(seed as u64); w.astray = (astray / 12.0).exp2_s() as f32;
@@ -193,7 +192,7 @@ fn swing(kind: Kind, rate: f64, midi: i32) -> Learnt {
         if plan(kind).way == Way::Lips { for off in [-9, -5, 5, 8] {
             if wrong >= best.0 { break; }
             let (modes, at) = tube(kind, (midi + off) as f64);
-            let mut w = Wind::new(kind, rate); w.plain = true; w.table = vec![Learnt { midi: midi + off, modes, at, ..t.clone() }, t.clone()];
+            let mut w = Wind::new(kind, rate); w.table = vec![Learnt { midi: midi + off, modes, at, ..t.clone() }, t.clone()];
             w.note(midi + off, 0.95, false); for _ in 0..(0.35 * rate) as usize { w.next(); }
             w.note(midi, 0.95, true); for _ in 0..(0.3 * rate) as usize { w.next(); }
             let x: Vec<f32> = (0..(0.25 * rate) as usize).map(|_| w.next()).collect();
@@ -211,9 +210,48 @@ fn swing(kind: Kind, rate: f64, midi: i32) -> Learnt {
 #[cfg(not(target_arch = "wasm32"))]
 static KNOWN: std::sync::Mutex<Vec<(Kind, u64, Learnt)>> = std::sync::Mutex::new(vec![]);
 
+/// Where `remember` keeps what was practised.
+#[cfg(not(target_arch = "wasm32"))]
+static KEPT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// From here on what is practised is kept in `target/practice` for the next run, so that a check does not practise all notes again. The
+/// folder is named after all sources that practice depends on: any change of them starts a new one. Only for the tools.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn remember() {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    [include_str!("wind.rs"), include_str!("bore.rs"), include_str!("measure.rs"), include_str!("same.rs"), include_str!("violin.rs"),
+        include_str!("../../../crates/plucked-string-core/src/math.rs"), include_str!("../../../crates/plucked-string-core/src/simd.rs")].hash(&mut h);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("target/practice/{:016x}", h.finish()));
+    if std::fs::create_dir_all(&dir).is_ok() { let _ = KEPT.set(dir); }
+}
+
+/// [`practise`], or what an earlier run found.
+#[cfg(not(target_arch = "wasm32"))]
+fn kept(kind: Kind, rate: f64, midi: i32) -> Learnt {
+    let Some(dir) = KEPT.get() else { return practise(kind, rate, midi) };
+    let file = dir.join(format!("{kind:?}-{rate}-{midi}"));
+    // All numbers as their bits, and a last word that shows that the file is whole.
+    if let Ok(text) = std::fs::read_to_string(&file) {
+        let n: Vec<u64> = text.split_whitespace().filter_map(|w| u64::from_str_radix(w, 16).ok()).collect();
+        if let [a, b, c, level, lips, low, high, middle, hard, good, WHOLE] = n[..] {
+            let (modes, at) = tube(kind, midi as f64); let f = |x: u64| f32::from_bits(x as u32);
+            return Learnt { midi, modes, at, ratio: [a, b, c].map(f64::from_bits), level: f(level), lips: f(lips), low: f(low), high: f(high), crest: [f(middle), f(hard)], good: good == 1 };
+        }
+    }
+    let t = practise(kind, rate, midi);
+    let n = [t.ratio[0].to_bits(), t.ratio[1].to_bits(), t.ratio[2].to_bits(), t.level.to_bits() as u64, t.lips.to_bits() as u64, t.low.to_bits() as u64, t.high.to_bits() as u64, t.crest[0].to_bits() as u64, t.crest[1].to_bits() as u64, t.good as u64, WHOLE];
+    // Another program may read or write the same note now, so the file appears only when it is whole.
+    let new = dir.join(format!("{kind:?}-{rate}-{midi}.{}.{:?}", std::process::id(), std::thread::current().id()));
+    if std::fs::write(&new, n.map(|n| format!("{n:x}")).join(" ")).is_ok() { let _ = std::fs::rename(&new, &file); }
+    t
+}
+#[cfg(not(target_arch = "wasm32"))]
+const WHOLE: u64 = 0xe4d;
+
 pub struct Wind {
     kind: Kind, plan: Plan, rate: f64, air: Air, half: Half, rng: Rng,
-    on: bool, target: f32, breath: f32, loud: f32, f: f64, age: u32, legato: bool,
+    on: bool, target: f32, breath: f32, loud: f32, f: f64, age: u32,
     x: f32, v: f32, noise: [f32; 3], delay: Box<[f32; 8192]>, pos: usize, last: [f32; 4],
     hp: [f32; 4], tongue: f32,
     ratio: f64, pub table: Vec<Learnt>, now: usize,
@@ -226,13 +264,15 @@ pub struct Wind {
     /// in which time the lips take their new shape; in which time the tube gets its new length; and in which time the modes that do not carry
     /// the note die in another register, where the valve is half open or the throat does not fit them.
     pub slur: [f32; 5],
-    lead: f32, lips_now: f32, turn: f32, astray: f32, plain: bool, due: f32, sent: f32, flow: f32, flow_now: f32, place: usize, was_hz: f64, order: [usize; 4 * LANES], sharing: u32, share: (usize, (f32, f32), (f32, f32), f32),
+    /// Samples until the tongue has closed the reed, and how far the tongue lets it open.
+    closing: u32, gate: f32, plain: bool, due: f32, sent: f32, most: f32, calm: f32, ahead: [f32; 256], crest: f32, crest_now: f32, falls: bool, wall: [f32; 3],
+    lead: f32, lips_now: f32, turn: f32, astray: f32, flow: f32, flow_now: f32, place: usize, was_hz: f64, order: [usize; 4 * LANES], sharing: u32, share: (usize, (f32, f32), (f32, f32), f32),
 }
 
 impl Wind {
     pub fn new(kind: Kind, out_rate: f64) -> Self {
-        Self { kind, plan: plan(kind), rate: 2.0 * out_rate, air: Air::new(), half: Half::new(), rng: Rng::new(0x3e1d), on: false, target: 0.0, breath: 0.0, loud: 0.0, f: 440.0, age: 0, legato: false,
-            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, slur: way_to_slur(kind), lead: 0.0, lips_now: 0.84, turn: 0.0, astray: 1.0, plain: false, due: AWAY, sent: 0.0, flow: 0.0, flow_now: 0.0, place: 0, was_hz: 440.0, order: [0; 4 * LANES], sharing: 0, share: (0, (1.0, 0.0), (1.0, 0.0), 0.0), edge: [1.2, 2.0, 0.3] }
+        Self { kind, plan: plan(kind), rate: 2.0 * out_rate, air: Air::new(), half: Half::new(), rng: Rng::new(0x3e1d), on: false, target: 0.0, breath: 0.0, loud: 0.0, f: 440.0, age: 0,
+            x: 0.0, v: 0.0, noise: [0.0; 3], delay: Box::new([0.0; 8192]), pos: 0, last: [0.0; 4], hp: [0.0; 4], tongue: 0.0, ratio: 1.0, table: vec![], now: 0, vibrato: 0.0, vibrato_hz: 5.2, phase: 0.0, at: 0, lips: 0.84, force: 0.5, kick: 0.0, level: 1.0, now_level: 1.0, loud_now: 0.0, f_now: 440.0, dying: 0, was: [0.0; 2], gap: [0.0; 2], begins: false, slur: way_to_slur(kind), closing: 0, gate: 0.0, plain: false, due: AWAY, sent: 0.0, most: 0.0, calm: 1.0, ahead: [0.0; 256], crest: 1.0, crest_now: 1.0, falls: false, wall: [0.0; 3], lead: 0.0, lips_now: 0.84, turn: 0.0, astray: 1.0, flow: 0.0, flow_now: 0.0, place: 0, was_hz: 440.0, order: [0; 4 * LANES], sharing: 0, share: (0, (1.0, 0.0), (1.0, 0.0), 0.0), edge: [1.2, 2.0, 0.3] }
     }
 
     /// Practises notes, as a player does: finds the strength of the lips and the range of the breath with which a note speaks at every
@@ -247,10 +287,14 @@ impl Wind {
         #[cfg(not(target_arch = "wasm32"))]
         let missing: Vec<i32> = missing.into_iter().filter(|n| !known.iter().any(|k| k.midi == *n)).collect();
         #[cfg(not(target_arch = "wasm32"))]
-        let found: Vec<Learnt> = std::thread::scope(|s| {
-            let jobs: Vec<_> = missing.chunks(missing.len().div_ceil(6).max(1)).map(|c| s.spawn(move || c.iter().map(|n| practise(kind, rate, *n)).collect::<Vec<_>>())).collect();
-            jobs.into_iter().flat_map(|j| j.join().unwrap()).collect()
-        });
+        let found: Vec<Learnt> = {
+            use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
+            // Some notes take far longer than others, so each thread takes the next one when it is done.
+            let (next, found) = (AtomicUsize::new(0), Mutex::new(vec![]));
+            let work = || while let Some(n) = missing.get(next.fetch_add(1, Ordering::Relaxed)) { let t = kept(kind, rate, *n); found.lock().unwrap().push(t); };
+            if missing.len() == 1 { work() } else { std::thread::scope(|s| for _ in 0..missing.len().min(std::thread::available_parallelism().map_or(4, |n| n.get())) { s.spawn(work); }) }
+            found.into_inner().unwrap()
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let found = { KNOWN.lock().unwrap().extend(found.iter().map(|t| (kind, rate.to_bits(), t.clone()))); [known, found].concat() };
         self.table.extend(found);
@@ -260,8 +304,10 @@ impl Wind {
         self.learn(&[midi]);
         self.now = self.table.iter().position(|t| t.midi == midi).unwrap();
         let slur = legato && self.on;
+        // A reed that still sounds is stopped by the tongue, which takes a moment.
+        let sounds = self.plan.way == Way::Reed && !slur && self.breath > 1e-3;
         let was = self.at;
-        let Learnt { modes, at, ratio, level, lips, low, high, .. } = &self.table[self.now];
+        let Learnt { modes, at, ratio, level, lips, low, high, crest, .. } = &self.table[self.now]; self.crest = crest[0] + (crest[1] - crest[0]) * ((velocity as f32 - 0.65) / 0.3).clamp(0.0, 1.0);
         self.lips = *lips;
         let velocity = if matches!(self.kind, Pipe | StoppedPipe) { 0.6 } else { velocity };
         let force = low + (high - low) * velocity as f32;
@@ -297,27 +343,30 @@ impl Wind {
         self.was_hz = modes[*at].hz;
         let place = self.order.iter().position(|m| m == at).unwrap();
         let modes: Vec<Mode> = self.order.iter().map(|m| modes.get(*m).copied().unwrap_or_default()).collect();
-        self.air.tune(&modes, self.ratio, self.rate, if slur { (self.slur[3] as f64 * self.rate) as u32 } else if self.on { (0.004 * self.rate) as u32 } else { 0 });
+        self.air.tune(&modes, self.ratio, self.rate, if slur { (self.slur[3] as f64 * self.rate) as u32 } else if self.on || sounds { (0.004 * self.rate) as u32 } else { 0 });
         (self.at, self.place) = (*at, place);
         self.loud = velocity as f32;
         let v = force; self.force = v;
         self.target = match self.plan.way { Way::Reed => 0.50 + 0.28 * v, Way::Jet => 1.0, Way::Lips => 1.0 + 1.3 * v * v.sqrt() };
-        self.legato = slur; self.lead = if slur { self.slur[0] } else { 0.0 };
+        self.lead = if slur { self.slur[0] } else { 0.0 };
         // The push of a lip that swings above its own pitch is opposite to where it stands.
         if slur { self.turn = (-self.x).atan2_s(-self.v) / TAU as f32; }
-        if self.plan.way == Way::Reed { self.age = 0; if !slur { self.tongue = 1.0; self.breath *= 0.25; } }
+        if self.plan.way == Way::Reed { if slur { self.age = 0; } else { self.closing = if sounds { (TONGUE * self.rate as f32) as u32 } else { 0 }; if !sounds { self.attack(); } } }
         else {
             self.age = 0; self.tongue = if slur { 0.0 } else { 1.0 };
-            if !slur { self.breath = 0.0; self.half = Half::new(); self.hp = [0.0; 4]; self.air.hush(); self.delay.iter_mut().for_each(|x| *x = 0.0); self.last = Default::default(); (self.x, self.v) = (0.0, 0.0); self.dying = 0; (self.due, self.sent) = (AWAY, 0.0); }
+            if !slur { self.breath = 0.0; self.half = Half::new(); self.hp = [0.0; 4]; self.air.hush(); self.delay.iter_mut().for_each(|x| *x = 0.0); self.last = Default::default(); (self.x, self.v) = (0.0, 0.0); self.dying = 0; (self.due, self.sent, self.wall, self.ahead, self.most, self.calm) = (AWAY, 0.0, [0.0; 3], [0.0; 256], 0.0, 1.0); }
         }
-        if !slur { self.begins = true; self.loud_now = self.loud; self.f_now = self.f as f32; (self.lips_now, self.flow_now) = (self.lips, self.flow); }
+        if !slur { self.begins = true; if !sounds { self.loud_now = self.loud; } self.f_now = self.f as f32; (self.lips_now, self.flow_now, self.crest_now) = (self.lips, self.flow, self.crest); }
         self.on = true;
     }
     pub fn off(&mut self) { self.on = false; }
+    /// The tongue leaves the reed.
+    fn attack(&mut self) { self.age = 0; self.tongue = 1.0; self.breath *= 0.25; self.gate = 0.0; }
 
     #[inline]
     fn step(&mut self) -> f32 {
         let dt = 1.0 / self.rate as f32;
+        if self.closing > 0 { self.closing -= 1; self.gate = (self.gate - dt / TONGUE).max(0.0); if self.closing == 0 { self.attack(); } } else { self.gate = (self.gate + dt / 0.006).min(1.0); }
         let p = &self.plan;
         self.age = self.age.saturating_add(1);
         let t = self.age as f32 * dt;
@@ -326,7 +375,7 @@ impl Wind {
         let sway = self.vibrato * ((t - 0.25) / 0.4).clamp(0.0, 1.0) * (self.phase * TAU as f32).sin_s();
         let goal = if self.on { self.target * (1.0 + sway * 0.10) } else { 0.0 };
         self.breath += (goal - self.breath) * (dt / rise).min(1.0);
-        let glide = dt / self.slur[2]; self.loud_now += (self.loud - self.loud_now) * dt / 0.004; self.f_now += (self.f as f32 - self.f_now) * glide; self.lips_now += (self.lips - self.lips_now) * glide; self.flow_now += (self.flow - self.flow_now) * glide;
+        let glide = dt / self.slur[2]; self.loud_now += (self.loud - self.loud_now) * dt / 0.004; self.f_now += (self.f as f32 - self.f_now) * glide; self.lips_now += (self.lips - self.lips_now) * glide; self.crest_now += (self.crest - self.crest_now) * glide; self.flow_now += (self.flow - self.flow_now) * glide;
         self.lead *= 1.0 - dt / self.slur[1]; self.turn += self.f_now * self.ratio as f32 * dt; self.turn -= self.turn.floor();
         if self.dying > 0 { self.dying -= 1; self.air.quieten(self.place, 1.0 - dt / self.slur[4]); }
         if self.sharing > 0 { self.sharing -= 1; let (from, a, b, part) = self.share; self.air.share(from, a, self.place, b, part); }
@@ -344,7 +393,7 @@ impl Wind {
                 let a = self.air.at_once + 0.3;
                 // The tongue lies on the reed at first.
                 let open = (1.0 + self.x).max(0.0);
-                let zeta = p.zeta as f32 * (0.8 + 0.4 * self.force) * (t / 0.006).min(1.0).max(if self.legato { 1.0 } else { 0.0 });
+                let zeta = p.zeta as f32 * (0.8 + 0.4 * self.force) * self.gate;
                 let e = gamma - self.air.coming;
                 let b = a * zeta * open;
                 let s = 0.5 * ((b * b + 4.0 * e.abs()).sqrt() - b);
@@ -408,14 +457,28 @@ impl Wind {
                 // Who blows louder holds the lips tighter too. So they swing as they do in a soft note, and only the pressure is higher: all above is in
                 // units of the pressure that shuts the lips.
                 let pressure = (1.8 * (self.loud_now - 0.95)).exp2_s();
-                // The wave that runs down the tube. Its crests run faster, so a loud one arrives steep, and the more so in a long narrow tube.
-                let steep = if self.plain { 0.0 } else { 1.0 } * pressure * self.rate as f32 * match self.kind { Trumpet => STEEP[0], Trombone => STEEP[1], Horn => STEEP[2], _ => STEEP[3] };
+                // The wave that runs down the tube. Its crests are faster than its troughs, so a loud wave arrives with a steep front, which is what makes
+                // loud brass bright. A front takes in what it overtakes. The wave is known 2 ms before it is sent, so that what follows can look ahead.
                 let wave = 0.5 * (here + flow);
-                // When this bit of the wave reaches the bell, in samples from now. It cannot pass the bit before it: a front only gets as steep as its thickness.
-                let last = self.due - 1.0; self.due = (AWAY - wave * steep).clamp(1.0, 2.0 * AWAY).max(last + UPRIGHT);
-                let per = (wave - self.sent) / (self.due - last);
-                let mut at = last.floor() + 1.0; while at <= self.due { self.delay[self.pos.wrapping_add(at as usize) & 8191] = self.sent + per * (at - last); at += 1.0; }
-                self.sent = wave; let y = self.delay[self.pos & 8191];
+                let (steep, wall) = front(self.kind);
+                // While one note goes over into the next the two waves pile up for a moment. The front gets no steeper than in a lasting note.
+                let rise = wave - self.ahead[self.pos.wrapping_sub(1) & 255]; self.ahead[self.pos & 255] = wave; let wave = self.ahead[self.pos.wrapping_sub(192) & 255];
+                self.most = (self.most * (1.0 - dt / 0.1)).max(rise); let may = 0.85 * self.crest_now * self.breath * dt;
+                self.calm += ((may / self.most.max(1e-9)).min(1.0) - self.calm) * dt / 0.0004;
+                let steep = steep * self.calm;
+                let steep = if self.plain { 0.0 } else { steep * (7.0 * (self.loud_now - 0.95)).exp2_s() * self.rate as f32 };
+                let last = self.due - 1.0; self.due = (AWAY - wave * steep).clamp(2.0, 2.0 * AWAY);
+                if self.due > last {
+                    let per = (wave - self.sent) / (self.due - last);
+                    let mut at = last.floor() + 1.0;
+                    if self.falls { let i = self.pos.wrapping_add(at as usize); let (old, new) = (self.delay[i.wrapping_sub(1) & 8191], self.sent + per * (at - last)); self.delay[i & 8191] = new + (old - new) * (last - last.floor()); at += 1.0; }
+                    while at <= self.due { self.delay[self.pos.wrapping_add(at as usize) & 8191] = self.sent + per * (at - last); at += 1.0; }
+                }
+                self.falls = self.due <= last || self.falls && self.due.floor() == last.floor();
+                self.sent = wave;
+                let mut y = self.delay[self.pos & 8191];
+                let k = 1.0 - (-TAU as f32 * wall * dt).exp_s();
+                for w in &mut self.wall { *w += (y - *w) * k; y = *w; }
                 self.pos = self.pos.wrapping_add(1);
                 // The bell lets the high part out.
                 let k = 1.0 - (-TAU as f32 * p.cutoff as f32 * dt).exp_s();
@@ -442,18 +505,15 @@ impl Wind {
 pub fn parse(s: &str) -> Kind { [Clarinet, AltoSax, TenorSax, Oboe, Bassoon, Flute, Piccolo, Recorder, Shakuhachi, PanFlute, Trumpet, Trombone, Horn, Tuba, Pipe, StoppedPipe].into_iter().find(|k| format!("{k:?}") == s).expect("no such instrument") }
 /// Attacks of a reed that are tried for each way to blow, beyond those of every wind instrument.
 const REEDS: u32 = 24;
-/// How much a front may gain on the quiet air in a sample before it stands upright, in samples.
-const UPRIGHT: f32 = 0.56;
-/// Samples that quiet air needs here to the bell, so that a crest can be sooner and a trough later.
-const AWAY: f32 = 160.0;
-/// How much sooner a crest of pressure one arrives than the quiet air, in s.
-const STEEP: [f32; 4] = [2.0e-4, 2.4e-4, 2.4e-4, 5.0e-4];
+/// The time in which the tongue closes a reed, in s.
+const TONGUE: f32 = 0.001;
 /// What `probe_slur scan` found best, see `Wind::slur`.
 fn way_to_slur(k: Kind) -> [f32; 5] {
     match (plan(k).way, k) {
-        (_, Trombone) => [0.38, 0.03, 0.003, 0.006, 0.004],
-        (_, Trumpet) => [0.45, 0.03, 0.003, 0.006, 0.0034],
-        (Way::Lips, _) => [0.45, 0.03, 0.003, 0.006, 0.004],
+        (_, Trombone) => [0.35, 0.04, 0.002, 0.006, 0.004],
+        (_, Trumpet) => [0.33, 0.025, 0.003, 0.006, 0.0034],
+        (_, Tuba) => [0.4, 0.08, 0.003, 0.006, 0.004],
+        (Way::Lips, _) => [0.4, 0.03, 0.003, 0.006, 0.004],
         (_, Clarinet) => [0.96, 0.03, 0.004, 0.004, 0.004],
         (_, TenorSax) => [0.5, 0.04, 0.004, 0.0072, 0.02],
         (Way::Reed, _) => [0.5, 0.04, 0.004, 0.006, 0.004],
@@ -462,3 +522,7 @@ fn way_to_slur(k: Kind) -> [f32; 5] {
         _ => [8.0, 0.05, 0.001, 0.006, 1.0],
     }
 }
+
+const AWAY: f32 = 480.0;
+/// How much earlier the crest of a loud wave arrives at the bell, in s per unit of pressure, and above which pitch the wall takes sound away, in Hz.
+fn front(k: Kind) -> (f32, f32) { match k { Trumpet => (1.05e-3, 2400.0), Trombone => (2.25e-3, 900.0), Horn => (3.0e-3, 1400.0), _ => (3.0e-3, 1450.0) } }

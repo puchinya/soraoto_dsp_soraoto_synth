@@ -17,9 +17,11 @@ fn tongued(learnt: &Wind, kind: Kind, low: i32, high: i32, v: f64) -> Vec<(f64, 
     let x: Vec<f32> = (0..28800).map(|_| w.next()).collect(); (db(rms(&x[14400..])), judge(&x[14400..], R, n as f64).fault.is_none()) }).collect() }
 fn play(learnt: &Wind, kind: Kind, line: &[i32], how: How, low: i32, alone: &[Vec<(f64, bool)>; 3]) -> Count {
     let mut c = Count::default();
-    for (v, alone) in SOFT_TO_LOUD.into_iter().zip(alone) {
+    // From a note that was slurred to, and from a tongued one.
+    for from_tongued in [false, true] { for (v, alone) in SOFT_TO_LOUD.into_iter().zip(alone) {
         let mut w = Wind::new(kind, R); w.table = learnt.table.clone(); w.slur = how; let mut before: Vec<f32> = vec![];
         for (i, n) in line.iter().enumerate() {
+            if i > 0 && from_tongued { w.off(); for _ in 0..4800 { w.next(); } w.note(line[i - 1], v, false); before = (0..28800).map(|_| w.next()).collect(); }
             w.note(*n, v, i > 0); let x: Vec<f32> = (0..28800).map(|_| w.next()).collect();
             if i > 0 {
                 let m = line[i - 1]; let (a, b) = (alone[(m - low) as usize], alone[(*n - low) as usize]);
@@ -32,10 +34,10 @@ fn play(learnt: &Wind, kind: Kind, line: &[i32], how: How, low: i32, alone: &[Ve
             }
             before = x;
         }
-    }
+    } }
     c
 }
-fn main() {
+fn main() { instrument_models::wind::remember();
     let scan = std::env::args().nth(1).as_deref() == Some("scan");
     let only = std::env::args().skip(1).find(|a| a != "scan");
     for (kind, low, high) in [(Kind::Trumpet, 54, 82), (Kind::Trombone, 40, 72), (Kind::Horn, 41, 77), (Kind::Tuba, 28, 58), (Kind::Clarinet, 50, 89), (Kind::Oboe, 58, 88), (Kind::Bassoon, 34, 72), (Kind::AltoSax, 49, 80), (Kind::TenorSax, 44, 75), (Kind::Flute, 60, 93), (Kind::Piccolo, 74, 103), (Kind::Recorder, 72, 96), (Kind::Shakuhachi, 62, 86), (Kind::PanFlute, 60, 91)] {
@@ -49,6 +51,6 @@ fn main() {
         let mut rows: Vec<_> = std::thread::scope(|s| (0..3).map(|_| s.spawn(|| { let mut o = vec![]; while let Some(t) = sets.get(next.fetch_add(1, Ordering::Relaxed)) { o.push((play(&w, kind, &line, *t, low, &alone), *t)); } o })).collect::<Vec<_>>().into_iter().flat_map(|j| j.join().unwrap()).collect());
         let faults = |c: &Count| 3 * c.wrong + c.dips + c.bursts + c.clicks;
         rows.sort_by_key(|r| faults(&r.0));
-        for (c, t) in rows.iter().take(5) { println!("{kind:?}: {} wrong, {} dips, {} bursts, {} clicks in {} slurs, worst {:.0} dB, {:+.0} dB, x{:.0} <- {t:?} {}", c.wrong, c.dips, c.bursts, c.clicks, 3 * (line.len() - 1), c.worst[0], c.worst[1], c.worst[2], c.which[..c.which.len().min(8)].join(", ")); }
+        for (c, t) in rows.iter().take(5) { println!("{kind:?}: {} wrong, {} dips, {} bursts, {} clicks in {} slurs, worst {:.0} dB, {:+.0} dB, x{:.0} <- {t:?} {}", c.wrong, c.dips, c.bursts, c.clicks, 6 * (line.len() - 1), c.worst[0], c.worst[1], c.worst[2], c.which[..c.which.len().min(8)].join(", ")); }
     }
 }

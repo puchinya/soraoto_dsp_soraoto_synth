@@ -36,7 +36,7 @@ fn grip(kind: Kind) -> f64 { match kind { Kind::Bass => 1.65, Kind::Cello => 1.4
 pub enum Stroke { Detache, Legato, Staccato, Tremolo }
 
 #[derive(Copy, Clone, Default)]
-struct Bow { id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, since: u32, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, stroke: u8 }
+struct Bow { /** It goes over to another string, and leaves this one faster than a bow that is lifted. */ crosses: bool, id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, since: u32, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, stroke: u8 }
 
 pub struct Violin {
     pub strings: Strings,
@@ -45,8 +45,6 @@ pub struct Violin {
     /// A section: half of the players sit on the left and half on the right, each half with its bodies.
     stage: Stage,
     section: bool,
-    /// The bow is going over to another string: then it leaves the old one faster than a bow that is lifted.
-    slurs: bool,
     rate: f64,
     hand: Hand,
     bows: [Bow; 4],
@@ -105,7 +103,7 @@ impl Violin {
         let strings = Strings::new(spec, rate);
         let hand = Hand { midi: spec.map(|s| s.open_midi), beta: [0.12; 4], touch: [0.0; 4], touch_hf: [0.0; 4] };
         let zero = V::splat(0.0);
-        let mut v = Self { strings, kind, body, section, slurs: false, rate, hand, bows: [Bow { dir: 1.0, ..Default::default() }; 4], clock: 0, every: if section { 2 * CONTROL } else { CONTROL }, rng: Rng::new(0x5eed), wander: [0.0; 4],
+        let mut v = Self { strings, kind, body, section, rate, hand, bows: [Bow { dir: 1.0, ..Default::default() }; 4], clock: 0, every: if section { 2 * CONTROL } else { CONTROL }, rng: Rng::new(0x5eed), wander: [0.0; 4],
             speed: zero, speed_step: zero, press: zero, press_step: zero, noise: zero, half: Half::new(), pressure: 0.5, place: 0.0, vibrato: 0.0, vibrato_hz: 5.6, grip: grip(kind), shake: [16.0, 0.3, 1.4, 3.0, 2.2], slips: [0; 4], level: p.level, pass: 1.0 - (-std::f32::consts::TAU * 1.1 * p.body.bridge_hz / rate as f32).exp_s(), air: [[0.0; 2]; 2], even: vec![], only: None, swap: None, fade: 1.0, stage: Stage::new() };
         if !section { let x: Vec<f32> = (0..(0.15 * v.rate) as usize).map(|i| { let y = v.body.process(if i == 0 { 1.0 } else { 0.0 }, 0.0).1; y[0] + y[1] }).collect(); v.body.reset(); v.even = crate::hands::even(&x, v.rate as f32, 0.6); }
         if section { v.seat(0, 1.0); v.stage.tune(kind, out_rate as f32); }
@@ -168,10 +166,9 @@ impl Violin {
             let legato = stroke == Stroke::Legato;
             // A slur to another string keeps the bow moving.
             let from = self.bows.iter().position(|b| b.on && b.id == id && legato);
-            if !self.section { self.slurs = from.is_some_and(|f| f != l); }
             let carried = from.map(|f| (self.bows[f].speed, self.bows[f].dir, self.bows[f].vib, self.bows[f].press));
             for (i, b) in self.bows.iter_mut().enumerate() {
-                if b.id == id && i != l && !self.section { b.on = false; }
+                if b.id == id && i != l && !self.section { b.on = false; b.crosses = from.is_some(); }
             }
             let spread = if self.section { self.rng.next_bipolar() as f64 } else { 0.0 };
             let b = &mut self.bows[l];
@@ -187,7 +184,7 @@ impl Violin {
             }
             b.fresh = 0.0;
             if self.section && !same { b.turn = 0.5 * self.rng.next_bipolar() as f64; }
-            b.id = id; b.used = true; b.wanted = midi; b.loud = velocity.clamp(0.02, 1.0); b.on = true; b.lifted = 0.0; b.stroke = stroke as u8;
+            b.id = id; b.used = true; b.crosses = false; b.wanted = midi; b.loud = velocity.clamp(0.02, 1.0); b.on = true; b.lifted = 0.0; b.stroke = stroke as u8;
             b.left_s = if stroke == Stroke::Staccato { 0.09 * slow(self.kind).sqrt() } else { 1e9 };
             b.tune = if self.section { 7.0 * self.rng.next_bipolar() as f64 } else { 0.0 };
         }
@@ -262,7 +259,7 @@ impl Violin {
                 b.lifted = 0.0;
             } else {
                 b.lifted += dt;
-                b.press -= b.press * (dt / if self.slurs { 0.009 } else { 0.018 }).min(1.0);
+                b.press -= b.press * (dt / if b.crosses { 0.009 } else { 0.018 }).min(1.0);
                 if b.press < 1e-4 { b.press = 0.0; b.speed = 0.0; }
             }
             // The left hand. A finger falls onto the string or leaves it, it does not slide there: what lies between the notes is hardly heard.

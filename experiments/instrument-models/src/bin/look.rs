@@ -1,6 +1,6 @@
 //! Level and pitch every 50 ms along a slurred line, to look at one fault: `look Trumpet 78-77-79 0.3` (instrument, MIDI notes, velocity).
 use instrument_models::{measure::*, wind::*};
-fn main() {
+fn main() { instrument_models::wind::remember();
     let a: Vec<String> = std::env::args().collect(); let k = parse(&a[1]); let r = 48000.0;
     let n: Vec<i32> = a[2].split('-').map(|x| x.parse().unwrap()).collect(); let v: f64 = a[3].parse().unwrap();
     let mut w = Wind::new(k, r); w.learn(&n);

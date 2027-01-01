@@ -2,8 +2,8 @@
 //! The noise of the rendered files is for `tools/noise-audit`.
 #[path = "audition.rs"] #[allow(dead_code)] mod audition;
 use audition::{make, Note, Phrase, ALL};
-use instrument_models::{measure::{rms, slur_line, slurred, BURST, CLICK, DIP}, violin::Stroke, voice::Singers};
-use pitch_check::{judge, judge_struck};
+use instrument_models::{measure::{pitch, rms, slur_line, slurred, step, BURST, CLICK, DIP}, violin::Stroke, voice::Singers};
+use pitch_check::{hz, judge, judge_struck};
 use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
 
 /// Lowest and highest key, whether the touch makes it louder, and whether it falls silent after the release.
@@ -35,25 +35,46 @@ fn notes(name: &str, keys: &[(i32, f64)], rate: f64) -> Vec<(Vec<f32>, Vec<f32>)
 /// Every slur up to an octave, soft, in the middle and loud: no dip, burst or click on the way (the limits are in `measure.rs`), and the note
 /// it leads to is in tune and as loud as alone. `alone`: the level of a key played alone at a velocity.
 fn slurs(name: &str, low: i32, high: i32, alone: impl Fn(i32, f64) -> f64 + Sync) -> Vec<String> {
-    const R: f64 = 48000.0; const EACH: f64 = 0.6; const LATE: usize = 14400;
     let keys = slur_line(low, high);
-    let run = |vel: f64| { let mut bad = vec![];
+    // Cut into pieces that run side by side. Each begins with a tongued note, and each slur belongs to one piece.
+    let pieces: Vec<(f64, &[i32])> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| (0..keys.len() - 1).step_by(PIECE).map(move |i| (v, i))).map(|(v, i)| (v, &keys[i..(i + PIECE + 1).min(keys.len())])).collect();
+    let run = |(vel, keys): (f64, &[i32])| { let mut bad = vec![];
         let p: Phrase = keys.iter().enumerate().map(|(i, k)| Note { at: i as f64 * EACH, long: EACH, midi: *k, vel, stroke: if i > 0 { Stroke::Legato } else { Stroke::Detache } }).collect();
         let (p, mut player) = make(name, Some(&p), R); let mut before = vec![];
         for (i, n) in p.iter().enumerate() {
             player.on(i as u64, n); if i > 0 { player.off(i as u64 - 1); } let x = part(&mut *player, EACH, R);
-            if i > 0 { let (a, b) = (keys[i - 1], keys[i]);
-                let s = slurred(&before, &x, [alone(a, vel), alone(b, vel)], pitch_check::hz(a.min(b) as f64), R); let v = judge(&x[LATE..], R, b as f64);
-                let why: Vec<String> = [(s.dip < DIP).then(|| format!("dips {:.0}dB", s.dip)), (s.burst > BURST).then(|| format!("bursts {:+.0}dB", s.burst)), (s.end < DIP).then(|| format!("ends {:.0}dB", s.end)), (s.click > CLICK).then(|| format!("clicks x{:.0}", s.click)), v.fault.map(|_| format!("{:+.0}c/{:.2}", v.cents, v.periodic))].into_iter().flatten().collect();
-                if !why.is_empty() { bad.push(format!("{a}-{b} at {vel} {}", why.join(" "))); } }
+            if i > 0 { bad.extend(slur_fault(&before, &x, keys[i - 1], keys[i], vel, &alone).map(|why| format!("{}-{} at {vel} {why}", keys[i - 1], keys[i]))); }
             before = x[LATE..].to_vec();
         }
         bad };
-    std::thread::scope(|s| [0.3, 0.7, 0.95].map(|v| { let run = &run; s.spawn(move || run(v)) }).into_iter().flat_map(|j| j.join().unwrap()).collect())
+    // A note that was slurred to rings otherwise than a tongued one, so each slur also begins from a tongued note.
+    let pairs: Vec<Vec<(i32, i32)>> = keys.windows(2).map(|k| (k[0], k[1])).collect::<Vec<_>>().chunks(PIECE).map(|c| c.to_vec()).collect();
+    let pairs: Vec<(f64, &[(i32, i32)])> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| pairs.iter().map(move |p| (v, &p[..]))).collect();
+    let tongued = |(vel, pairs): (f64, &[(i32, i32)])| { let mut bad = vec![];
+        let note = |midi, stroke| Note { at: 0.0, long: EACH, midi, vel, stroke };
+        let all: Phrase = (low..=high).map(|k| note(k, Stroke::Detache)).collect(); let (_, mut player) = make(name, Some(&all), R);
+        for (i, (a, b)) in pairs.iter().enumerate() { let id = 2 * i as u64;
+            player.on(id, &note(*a, Stroke::Detache)); let before = part(&mut *player, 0.45, R)[9600..].to_vec();
+            player.on(id + 1, &note(*b, Stroke::Legato)); player.off(id); let x = part(&mut *player, EACH, R); player.off(id + 1); part(&mut *player, 0.1, R);
+            bad.extend(slur_fault(&before, &x, *a, *b, vel, &alone).map(|why| format!("tongued {a}-{b} at {vel} {why}")));
+        }
+        bad };
+    let mut bad = side_by_side(&pieces, run); bad.extend(side_by_side(&pairs, tongued)); bad
+}
+const R: f64 = 48000.0; const EACH: f64 = 0.6; const LATE: usize = 14400; const PIECE: usize = 100;
+/// Runs the jobs on all cores and gives their answers in the order of the jobs.
+fn side_by_side<J: Copy + Sync, T: Send>(jobs: &[J], run: impl Fn(J) -> Vec<T> + Sync) -> Vec<T> {
+    let (next, done) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    std::thread::scope(|s| for _ in 0..jobs.len().min(std::thread::available_parallelism().map_or(4, |n| n.get())) { s.spawn(|| while let Some(job) = { let i = next.fetch_add(1, Ordering::Relaxed); jobs.get(i).map(|j| (i, *j)) } { let r = run(job.1); done.lock().unwrap().push((job.0, r)); }); });
+    let mut done = done.into_inner().unwrap(); done.sort_by_key(|d| d.0); done.into_iter().flat_map(|d| d.1).collect()
+}
+fn slur_fault(before: &[f32], x: &[f32], a: i32, b: i32, vel: f64, alone: &impl Fn(i32, f64) -> f64) -> Option<String> {
+    let s = slurred(before, x, [alone(a, vel), alone(b, vel)], pitch_check::hz(a.min(b) as f64), R); let v = judge(&x[LATE..], R, b as f64);
+                let why: Vec<String> = [(s.dip < DIP).then(|| format!("dips {:.0}dB", s.dip)), (s.burst > BURST).then(|| format!("bursts {:+.0}dB", s.burst)), (s.end < DIP).then(|| format!("ends {:.0}dB", s.end)), (s.click > CLICK).then(|| format!("clicks x{:.0}", s.click)), v.fault.map(|_| format!("{:+.0}c/{:.2}", v.cents, v.periodic))].into_iter().flatten().collect();
+    (!why.is_empty()).then(|| why.join(" "))
 }
 /// A key let go right after a slur: 80 to 140 ms later nothing may sound that does not after a long note, neither the new note nor the one before.
 fn slurs_released(name: &str, low: i32, high: i32) -> Vec<String> {
-    const R: f64 = 48000.0;
     let pairs: Vec<(i32, i32)> = (low..=high - 2).step_by(3).flat_map(|k| [(k, k + 2), (k + 2, k)]).collect();
     let note = |midi, stroke| Note { at: 0.0, long: 1.0, midi, vel: 0.7, stroke };
     let all: Phrase = (low..=high).map(|k| note(k, Stroke::Detache)).collect(); let (_, mut player) = make(name, Some(&all), R); let mut id = 0;
@@ -65,9 +86,31 @@ fn slurs_released(name: &str, low: i32, high: i32) -> Vec<String> {
         (slurred > -20.0 && slurred > plain + 10.0).then(|| format!("{a}-{b} let go after {:.0}ms {slurred:+.0}dB ({plain:+.0}dB)", 1000.0 * t))
     }).collect()
 }
+/// The part of the sound from the sixth partial up, in dB, must grow by this much from soft to loud, in the mean of the notes.
+const BRIGHTER: f64 = 6.0;
+fn bright(name: &str, low: i32, high: i32) -> Vec<String> {
+    let keys: Vec<i32> = (low..=high).step_by(3).collect();
+    let high_part = |x: &[f32], f: f64| { let size = |f: f64| { let (mut a, mut b) = (0.0, 0.0); for (i, s) in x.iter().enumerate() { let h = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos(); let p = std::f64::consts::TAU * f * i as f64 / R; a += h * *s as f64 * p.cos(); b += h * *s as f64 * p.sin(); } a * a + b * b };
+        let p: Vec<f64> = (1..=24).map(|n| n as f64 * f).take_while(|f| *f < 20000.0).map(size).collect(); 10.0 * (p[5..].iter().sum::<f64>() / p.iter().sum::<f64>()).log10() };
+    let gain: Vec<f64> = side_by_side(&keys, |k| { let [soft, loud] = [0.3, 0.95].map(|vel| { let n = Note { at: 0.0, long: 1.0, midi: k, vel, stroke: Stroke::Detache }; let (_, mut p) = make(name, Some(&vec![n]), R); p.on(0, &n); let x = part(&mut *p, 1.0, R); let x = &x[24000..]; high_part(x, pitch(x, R, hz(k as f64)).0) }); vec![loud - soft] });
+    let mean = gain.iter().sum::<f64>() / gain.len() as f64; if mean < BRIGHTER { vec![format!("only {mean:+.1}dB")] } else { vec![] }
+}
+/// Notes tongued or bowed anew while the one before still sounds or has just ended: no click in the first 30 ms.
+fn repeated(name: &str, low: i32, high: i32) -> Vec<String> {
+    let keys: Vec<i32> = (0..5).map(|i| low + (high - low) * i / 4).collect(); let jobs: Vec<(f64, f64)> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| [0.0, 0.02, 0.05].map(|gap| (v, gap))).collect();
+    side_by_side(&jobs, |(vel, gap)| { let mut bad = vec![]; let note = |midi| Note { at: 0.0, long: 0.5, midi, vel, stroke: Stroke::Detache };
+        let (_, mut player) = make(name, Some(&keys.iter().map(|k| note(*k)).collect()), R); let mut id = 0;
+        for a in &keys { for b in &keys { id += 2;
+            player.on(id, &note(*a)); let before = part(&mut *player, 0.5, R); player.off(id); let rest = part(&mut *player, gap, R); player.on(id + 1, &note(*b)); let x = part(&mut *player, 0.5, R); player.off(id + 1); part(&mut *player, 0.3, R);
+            let steady = step(&before[14400..]).max(step(&x[14400..])); let (first, after): (Vec<f32>, _) = ([&before[..], &rest].concat(), &x[..1440]);
+            let sharp = step(&[&first[first.len() - 3..], after].concat()) / steady; if sharp > CLICK { bad.push(format!("{a}-{b} at {vel} after {:.0}ms x{sharp:.0}", 1000.0 * gap)); } } }
+        bad })
+}
 fn db(x: f64) -> f64 { 20.0 * x.max(1e-12).log10() }
 fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     let (low, high, touch, damped) = range(name); let middle = (low + high) / 2;
+    // A wind player practises all notes at once, which uses all cores.
+    make(name, Some(&phrase(name, &(low..=high).map(|k| (k, 0.7)).collect::<Vec<_>>())), R);
     let keys: Vec<_> = (low..=high).step_by(3).map(|k| (k, 0.7)).collect(); let all = notes(name, &keys, 48000.0);
     let struck = audition::dies_away(name);
     let mut out = vec![];
@@ -101,6 +144,8 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     }
     out.push(("the pitch of any note", if judged == 0 { vec!["NOT RUN".into()] } else { vec![] }));
     if slurred_ones { out.push(("slurs", slurs(name, low, high, |k, v| alone.iter().filter(|a| a.0 == k).min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs())).unwrap().2)));
+        if matches!(name, "trumpet" | "trombone" | "french_horn" | "tuba") { out.push(("loud is brighter than soft", bright(name, low, high))); }
+        out.push(("begins anew without a click", repeated(name, low, high)));
         out.push(("slurs let go at once", slurs_released(name, low, high))); }
     // The tube of a voice must be as long at every rate, or the vowel is another.
     if ["vocal_ah", "choir_aah"].contains(&name) { let f = |r: f32| Singers::new(r, true, 1).formants(0.0); let at = f(48000.0);
@@ -115,9 +160,11 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
 fn main() {
     // Vibrato would hide the pitch. Nothing else runs yet that could read this.
     unsafe { std::env::set_var("PLAIN", "1") };
+    instrument_models::wind::remember();
     let want: Vec<String> = std::env::args().skip(1).collect(); let names: Vec<&str> = ALL.iter().map(|a| a.0).filter(|n| want.is_empty() || want.iter().any(|w| w == n)).collect();
     let (next, rows) = (AtomicUsize::new(0), Mutex::new(vec![]));
-    std::thread::scope(|s| for _ in 0..5 { s.spawn(|| while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) { let r = check(name); rows.lock().unwrap().push((*name, r)); }); });
+    // Each sound already uses all cores for its slurs; a second and third fill the gaps.
+    std::thread::scope(|s| for _ in 0..3 { s.spawn(|| while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) { let r = check(name); rows.lock().unwrap().push((*name, r)); }); });
     let mut rows = rows.into_inner().unwrap(); rows.sort(); let mut failed = 0;
     for (name, r) in &rows { let bad: Vec<String> = r.iter().filter(|(_, b)| !b.is_empty()).map(|(w, b)| format!("{w}: {}", b.join(", "))).collect(); if bad.is_empty() { println!("PASS {name}"); } else { failed += 1; println!("FAIL {name}\n     {}", bad.join("\n     ")); } }
     println!("{} of {} pass", rows.len() - failed, rows.len()); if failed > 0 { std::process::exit(1); }

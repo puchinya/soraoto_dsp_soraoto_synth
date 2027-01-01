@@ -167,7 +167,7 @@ fn write(name: &str, s: &[Vec<f32>; 2]) {
 /// Without vibrato and files, to check the notes.
 fn plain() -> bool { std::env::var("PLAIN").is_ok() }
 fn r_() -> f64 { RATE as f64 }
-fn main() {
+fn main() { instrument_models::wind::remember();
     let want: Vec<String> = std::env::args().skip(1).collect(); fs::create_dir_all(DIR).unwrap();
     let presets: serde_json::Value = serde_json::from_str(include_str!("../../../metadata/presets.json")).unwrap();
     let jobs: Vec<_> = ALL.iter().filter(|a| want.is_empty() || want.iter().any(|w| w == a.0)).collect(); let next = AtomicUsize::new(0); let lines = Mutex::new(vec![]);

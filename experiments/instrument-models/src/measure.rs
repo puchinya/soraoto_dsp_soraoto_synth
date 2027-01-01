@@ -33,7 +33,8 @@ pub fn slur_line(low: i32, high: i32) -> Vec<i32> {
 /// What a slur does, in dB against the same two notes played alone.
 pub struct Slurred { /** The lowest level within 150 ms, against the softer. */ pub dip: f64, /** The highest, against the louder. */ pub burst: f64, /** The level after 0.3 s, against the second. */ pub end: f64,
     /** The sharpest step within 250 ms, in times the sharpest of the steady sound. */ pub click: f64 }
-fn step(x: &[f32]) -> f64 { x.windows(4).fold(0.0f32, |m, x| m.max((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]).abs())) as f64 }
+/// The sharpest step: the greatest third difference.
+pub fn step(x: &[f32]) -> f64 { x.windows(4).fold(0.0f32, |m, x| m.max((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]).abs())) as f64 }
 /// `before`: the end of the first note, `x`: the second from the slur on, `alone`: levels of the two, `lower`: pitch of the lower one in Hz.
 pub fn slurred(before: &[f32], x: &[f32], alone: [f64; 2], lower: f64, rate: f64) -> Slurred {
     let at = |t: f64| (t * rate) as usize; let db = |x: f64| 20.0 * x.max(1e-12).log10();
