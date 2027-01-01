@@ -13,10 +13,7 @@
   {"sound": "xylophone", "check": "HF_BURST", "limit": [0.2, 0.46], "reason": "硬いマレットの打音。現行の音は0.55。"},
   {"sound": "celesta", "check": "HF_BURST", "limit": [0.09, 0.44], "reason": "高い音の部分音。現行の音と同じ0.43。"},
   {"sound": "shamisen", "check": "ATK_D3", "limit": [0.28, 0.07], "reason": "撥が皮を、弦が胴を打つ、発音の瞬間の音。発音から45 ms以内に収まる。"},
-  {"sound": "shamisen", "check": "HF_BURST", "limit": [0.31, 0.3], "reason": "撥が皮を、弦が胴を打つ、発音の瞬間の音。発音から45 ms以内に収まる。"},
-  {"sound": "sitar", "check": "HI10K", "limit": [-23], "reason": "弦が幅の広い駒に触れて生じるサワリ(ジャワリ)は、この楽器の音色。"},
   {"sound": "sitar", "check": "ATK_D3", "limit": [0.38, 0.08], "reason": "弦が幅の広い駒に触れて生じるサワリ(ジャワリ)は、この楽器の音色。"},
-  {"sound": "sitar", "check": "HF_BURST", "limit": [0.32, 0.47], "reason": "弦が幅の広い駒に触れて生じるサワリ(ジャワリ)は、この楽器の音色。"},
   {"sound": "sitar", "check": "SUS_BUZZ", "limit": [0.055, 0.22], "reason": "弦が幅の広い駒に触れて生じるサワリ(ジャワリ)は、この楽器の音色。"},
   {"sound": "tenor_sax", "check": "SUS_CLICK", "limit": [0.015, 14], "reason": "低い音は1周期に1回の鋭い波で鳴るため、波高率だけが大きい。3階差分の絶対値は基準0.045の3分の1以下で、単発のクリック(STEP)はない。"}
 ]

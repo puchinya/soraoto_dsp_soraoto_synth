@@ -251,6 +251,8 @@ impl Violin {
                 let rise = (5.0 / f0).max(0.018 * slow * (1.4 - 0.8 * loud));
                 let want = b.dir * speed;
                 let step = speed.abs().max(0.05) / rise * dt * if tremolo { 3.0 } else if b.stroke == Stroke::Staccato as u8 { 1.6 } else { 1.0 };
+                // Slurred to a note that needs a slower bow, it slows down in some 15 ms, or the new note would begin with an accent.
+                let step = if b.stroke == Stroke::Legato as u8 && !tremolo && b.speed * b.dir > speed { step.max((b.speed.abs() - speed) * dt / 0.004) } else { step };
                 b.speed += (want - b.speed).clamp(-step, step);
                 let share = (b.speed.abs() / speed.abs().max(1e-3)).min(1.0);
                 b.target = force * (0.35 + 0.65 * share);
