@@ -21,6 +21,7 @@
 | 8 | `concert_grand` | `soraoto-synth-grand-piano`: 鍵が弦を持つモーダルピアノ。詳細は[グランドピアノ設計](grand-piano-design.md) |
 | 9 | `acoustic_guitar` | `soraoto-synth-acoustic-guitar`: 弦6本と胴を持つ1本のギター。詳細は[その設計](acoustic-guitar-design.md) |
 | 10〜17 | `electric_guitar`から`banjo` | `soraoto-synth-fretted`: 選ばれた1台の弦と胴。詳細は[その設計](fretted-instruments-design.md) |
+| 18〜26 | `solo_strings`から`singer` | `soraoto-synth-instruments`: 選ばれた1つの種類の奏者と楽器。詳細は[その設計](full-physical-models-design.md) |
 
 列挙値と呼び分けを一致させる。値の順序を変えない。モデル名から新しいPlugin IDを作らない。
 
@@ -44,6 +45,7 @@
 | 全プリセットの音と音量 | `tests/plugin/sounds.test.ts` |
 | 種類ごとに画面へ出るパラメータ | `tests/plugin/screen.test.ts` |
 | ギター、ベースとその仲間 | `soraoto-synth-acoustic-guitar`と`soraoto-synth-fretted`の単体試験 |
+| 弦、管、声、鍵盤打楽器 | `soraoto-synth-instruments`の単体試験と`tools/check_sounds.py` |
 | ピアノ | `soraoto-synth-grand-piano`の単体試験と`recordings/recordings.test.ts` |
 
 モデルの動作を変えるときは、合格条件と、それに合う試験を加える。

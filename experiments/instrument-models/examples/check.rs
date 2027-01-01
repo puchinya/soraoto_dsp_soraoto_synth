@@ -2,7 +2,7 @@
 //! The noise of the rendered files is for `tools/noise-audit`.
 #[path = "audition.rs"] #[allow(dead_code)] mod audition;
 use audition::{make, Note, Phrase, ALL};
-use instrument_models::{measure::{high_part, pitch, rms, slur_line, slurred, step, BURST, CLICK, DIP}, violin::Stroke, voice::Singers};
+use instrument_models::{measure::{high_part, pitch, rms, slur_line, slurred, step, BURST, CLICK, DIP}, violin::Stroke, voice::Singers, half::BLOCK, wind::{four, Alone as Wind}};
 use pitch_check::{hz, judge, judge_struck};
 use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};
 
@@ -38,28 +38,42 @@ fn slurs(name: &str, low: i32, high: i32, alone: impl Fn(i32, f64) -> f64 + Sync
     let keys = slur_line(low, high);
     // Cut into pieces that run side by side. Each begins with a tongued note, and each slur belongs to one piece.
     let pieces: Vec<(f64, &[i32])> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| (0..keys.len() - 1).step_by(PIECE).map(move |i| (v, i))).map(|(v, i)| (v, &keys[i..(i + PIECE + 1).min(keys.len())])).collect();
-    let run = |(vel, keys): (f64, &[i32])| { let mut bad = vec![];
-        let p: Phrase = keys.iter().enumerate().map(|(i, k)| Note { at: i as f64 * EACH, long: EACH, midi: *k, vel, stroke: if i > 0 { Stroke::Legato } else { Stroke::Detache } }).collect();
-        let (p, mut player) = make(name, Some(&p), R); let mut before = vec![];
-        for (i, n) in p.iter().enumerate() {
-            player.on(i as u64, n); if i > 0 { player.off(i as u64 - 1); } let x = part(&mut *player, EACH, R);
-            if i > 0 { bad.extend(slur_fault(&before, &x, keys[i - 1], keys[i], vel, &alone).map(|why| format!("{}-{} at {vel} {why}", keys[i - 1], keys[i]))); }
-            before = x[LATE..].to_vec();
+    let run = |jobs: &[(f64, &[i32])]| { let mut bad = vec![vec![]; jobs.len()];
+        let (all, mut players): (Vec<Phrase>, Vec<_>) = jobs.iter().map(|(vel, keys)| make(name, Some(&keys.iter().enumerate().map(|(i, k)| Note { at: i as f64 * EACH, long: EACH, midi: *k, vel: *vel, stroke: if i > 0 { Stroke::Legato } else { Stroke::Detache } }).collect()), R)).unzip();
+        let mut before = vec![vec![]; jobs.len()];
+        for i in 0..all.iter().map(|p| p.len()).max().unwrap() {
+            for (p, player) in all.iter().zip(&mut players) { if let Some(n) = p.get(i) { player.on(i as u64, n); if i > 0 { player.off(i as u64 - 1); } } }
+            for (j, x) in parts(&mut players, EACH).into_iter().enumerate() { let (vel, keys) = jobs[j]; if i >= keys.len() { continue; }
+                if i > 0 { bad[j].extend(slur_fault(&before[j], &x, keys[i - 1], keys[i], vel, &alone).map(|why| format!("{}-{} at {vel} {why}", keys[i - 1], keys[i]))); }
+                before[j] = x[LATE..].to_vec();
+            }
         }
-        bad };
+        bad.concat() };
     // A note that was slurred to rings otherwise than a tongued one, so each slur also begins from a tongued note.
     let pairs: Vec<Vec<(i32, i32)>> = keys.windows(2).map(|k| (k[0], k[1])).collect::<Vec<_>>().chunks(PIECE).map(|c| c.to_vec()).collect();
     let pairs: Vec<(f64, &[(i32, i32)])> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| pairs.iter().map(move |p| (v, &p[..]))).collect();
-    let tongued = |(vel, pairs): (f64, &[(i32, i32)])| { let mut bad = vec![];
-        let note = |midi, stroke| Note { at: 0.0, long: EACH, midi, vel, stroke };
-        let all: Phrase = (low..=high).map(|k| note(k, Stroke::Detache)).collect(); let (_, mut player) = make(name, Some(&all), R);
-        for (i, (a, b)) in pairs.iter().enumerate() { let id = 2 * i as u64;
-            player.on(id, &note(*a, Stroke::Detache)); let before = part(&mut *player, 0.45, R)[9600..].to_vec();
-            player.on(id + 1, &note(*b, Stroke::Legato)); player.off(id); let x = part(&mut *player, EACH, R); player.off(id + 1); part(&mut *player, 0.1, R);
-            bad.extend(slur_fault(&before, &x, *a, *b, vel, &alone).map(|why| format!("tongued {a}-{b} at {vel} {why}")));
+    let tongued = |jobs: &[(f64, &[(i32, i32)])]| { let mut bad = vec![vec![]; jobs.len()];
+        let note = |midi, vel, stroke| Note { at: 0.0, long: EACH, midi, vel, stroke };
+        let mut players: Vec<_> = jobs.iter().map(|(vel, _)| make(name, Some(&(low..=high).map(|k| note(k, *vel, Stroke::Detache)).collect()), R).1).collect();
+        for i in 0..jobs.iter().map(|j| j.1.len()).max().unwrap() { let id = 2 * i as u64; let now = || jobs.iter().map(|(vel, pairs)| pairs.get(i).map(|(a, b)| (*a, *b, *vel)));
+            for (n, p) in now().zip(&mut players) { if let Some((a, _, vel)) = n { p.on(id, &note(a, vel, Stroke::Detache)); } } let before = parts(&mut players, 0.45);
+            for (n, p) in now().zip(&mut players) { if let Some((_, b, vel)) = n { p.on(id + 1, &note(b, vel, Stroke::Legato)); p.off(id); } } let x = parts(&mut players, EACH);
+            for p in &mut players { p.off(id + 1); } parts(&mut players, 0.1);
+            for (j, n) in now().enumerate() { if let Some((a, b, vel)) = n { bad[j].extend(slur_fault(&before[j][9600..], &x[j], a, b, vel, &alone).map(|why| format!("tongued {a}-{b} at {vel} {why}"))); } }
         }
-        bad };
+        bad.concat() };
+    // Four winds at a time take little longer than one. Anything else has a core of its own.
+    let together = if make(name, Some(&vec![Note { at: 0.0, long: EACH, midi: low, vel: 0.7, stroke: Stroke::Detache }]), R).1.wind().is_some() { 4 } else { 1 };
+    let pieces: Vec<_> = pieces.chunks(together).collect(); let pairs: Vec<_> = pairs.chunks(together).collect();
     let mut bad = side_by_side(&pieces, run); bad.extend(side_by_side(&pairs, tongued)); bad
+}
+/// The next part of several players, at most four. Single winds are calculated together, with the same bits as each alone.
+fn parts(players: &mut [Box<dyn audition::Player>], seconds: f64) -> Vec<Vec<f32>> {
+    if players.iter_mut().any(|p| p.wind().is_none()) { return players.iter_mut().map(|p| part(&mut **p, seconds, R)).collect(); }
+    let mut winds: Vec<&mut Wind> = players.iter_mut().map(|p| &mut **p.wind().unwrap()).collect(); let who: Vec<u8> = (0..winds.len() as u8).collect();
+    let n = (seconds * R) as usize; let mut all = vec![Vec::with_capacity(n); winds.len()]; let mut out = vec![[0.0; BLOCK]; winds.len()];
+    for at in (0..n).step_by(BLOCK) { let n = BLOCK.min(n - at); four::play(&mut winds, &who, n, &mut out); for (a, o) in all.iter_mut().zip(&out) { a.extend_from_slice(&o[..n]); } }
+    all
 }
 const R: f64 = 48000.0; const EACH: f64 = 0.6; const LATE: usize = 14400; const PIECE: usize = 100;
 /// Runs the jobs on all cores and gives their answers in the order of the jobs.
@@ -135,7 +149,7 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     // Every key, each time alone. Sections, choirs, organs and accordions are many pitches at once, so each of their players, pipes,
     // reeds and singers plays alone.
     let every = |loud: &[f64], step: usize| -> Vec<(i32, f64)> { loud.iter().flat_map(|v| (low..=high).step_by(step).map(|k| (k, *v))).collect() };
-    let many = ["strings_wide", "tremolo_strings", "brass_pop", "choir_aah", "church_organ", "accordion"].contains(&name);
+    let many = ["strings_wide", "tremolo_strings", "brass_pop", "choir_aah", "church_organ", "accordion", "pizzicato_strings"].contains(&name);
     let slurred_ones = matches!(audition::ALL.iter().find(|a| a.0 == name).unwrap().1, "擦弦" | "リード" | "フルート属" | "金管") && !many || name == "vocal_ah";
     let mut judged = 0; let mut alone: Vec<(i32, f64, f64)> = vec![];
     if many {

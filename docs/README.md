@@ -5,11 +5,12 @@
 | 文書 | 内容 |
 | --- | --- |
 | [製品仕様](specs/soraoto-synth-spec.md) | 識別、公開データ、専用画面、合格条件 |
-| [音源モデル仕様](specs/engine-models-spec.md) | 18種類の音源モデルの一覧と役割 |
+| [音源モデル仕様](specs/engine-models-spec.md) | 27種類の音源モデルの一覧と役割 |
 | [物理モデル音源 数理仕様書](specs/physical-model-spec.md) | `pluck`から`vocal`までの構造と数式 |
 | [グランドピアノ仕様](specs/grand-piano-spec.md) | `concert_grand`の力学と動作 |
 | [アコースティックギター仕様](specs/acoustic-guitar-spec.md) | `acoustic_guitar`のSoraoto Synthの中での動作とストローク |
 | [ギターとベースの仲間の仕様](specs/fretted-instruments-spec.md) | `electric_guitar`から`banjo`までの8種類の、Soraoto Synthの中での動作 |
+| [弦、管、声、鍵盤打楽器の仕様](specs/orchestral-instruments-spec.md) | `solo_strings`から`singer`までの9種類の動作 |
 
 ### 楽器そのものの仕様
 
@@ -35,8 +36,8 @@
 | [音の検査の設計](design/sound-checks-design.md) | どの検査を、全部の音と特定のモデルのどちらにかけるか |
 | [音源モデルの設計](design/engine-models-design.md) | 呼び分けと状態の担当 |
 | [物理モデルの設計](design/physical-model-design.md) | 離散化、近似、SIMD |
-| [本格物理モデルの設計と検討の記録](design/full-physical-models-design.md) | 試作の計算方法、試して採用しなかったことと理由、残る限界 |
-| [本格物理モデルの評価](design/full-physical-models-evaluation.md) | 試作41音色の評価の項目、結果、不合格の内容 |
+| [本格物理モデルの設計と検討の記録](design/full-physical-models-design.md) | 弦、管、声、鍵盤打楽器の計算方法と処理の構成、試して採用しなかったことと理由、残る限界 |
+| [本格物理モデルの評価](design/full-physical-models-evaluation.md) | 41音色の評価の項目、結果、不合格の内容 |
 | [グランドピアノの設計](design/grand-piano-design.md) | 計算方法、検証の記録 |
 | [アコースティックギターの設計](design/acoustic-guitar-design.md) | 弦と胴の取り込み、負荷 |
 | [ギターとベースの仲間の設計](design/fretted-instruments-design.md) | 音源の置き場所、弦の割り当て、負荷 |

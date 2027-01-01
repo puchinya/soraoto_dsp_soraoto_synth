@@ -264,6 +264,31 @@ impl<const LANES: usize> SoundBoard<LANES> {
         self.flow = [l, r];
         (speed, out)
     }
+
+    /// As [`process`](Self::process) for a force that no bridge feels: only what is heard, with the same bits.
+    #[inline]
+    pub fn heard(&mut self, force: f32) -> [f32; 2] {
+        // Nothing else comes in, so it is enough to look at the force.
+        let force = crate::math::sanitize(force);
+        let (now, before) = (F32x4::splat(force), F32x4::splat(self.force));
+        let zero = F32x4::splat(0.0);
+        let (mut left, mut right) = (zero, zero);
+        for l in 0..LANES {
+            let g = F32x4::load(&self.gain[l]);
+            let y1 = F32x4::load(&self.y1[l]);
+            let y = F32x4::load(&self.ahead[l]).add_mul(g, now);
+            let ahead = F32x4::load(&self.a1[l]) * y + F32x4::load(&self.a2[l]) * y1 - g * before;
+            left = left.add_mul(F32x4::load(&self.left[l]), y);
+            right = right.add_mul(F32x4::load(&self.right[l]), y);
+            self.y1[l] = y.to_array();
+            self.ahead[l] = ahead.to_array();
+        }
+        self.force = force;
+        let [l, r] = left.sums(right).first_two();
+        let out = [(l - self.flow[0]) * self.rate, (r - self.flow[1]) * self.rate];
+        self.flow = [l, r];
+        out
+    }
 }
 
 impl<const LANES: usize> Default for SoundBoard<LANES> {

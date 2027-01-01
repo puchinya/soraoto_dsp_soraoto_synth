@@ -1,0 +1,20 @@
+[package]
+name = "soraoto-synth-instruments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Winds that practise their notes, and models on the heap: for the tools that make the tables, and for the prototypes' checks.
+practice = ["dep:pitch-check"]
+
+[dependencies]
+soraoto-dsp.workspace = true
+plucked-string-core.workspace = true
+# The same bits everywhere, which the functions of the system do not give.
+libm = "0.2"
+pitch-check = { path = "../../tools/pitch-check", optional = true }
+
+[build-dependencies]
+libm = "0.2"

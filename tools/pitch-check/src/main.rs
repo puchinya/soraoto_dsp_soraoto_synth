@@ -1,6 +1,7 @@
 //! Checks the pitch of every note of rendered files: `cargo run --release -p pitch-check -- song.json ...`. Each JSON file names a WAV
 //! file (16 bit) beside it and its notes in seconds: {"wav": "a.wav", "struck": false, "notes": [[start, length, midi], ...]}.
-//! `struck` is for sounds that die away, `"rings": true` for those that nothing stops: of them only a note before all others is alone.
+//! `struck` is for sounds that die away, `"rings": true` for those that nothing stops: of them only a note before all others is alone. In a
+//! `"section": true` no note is one pitch: its players are judged one by one elsewhere.
 //! Ends with 1 if a note fails. Notes that sound together with others are counted as not checked.
 use pitch_check::{judge, judge_struck, rms};
 use std::{fs, path::Path};
@@ -28,7 +29,7 @@ fn main() {
             // Less than 80 ms or eight periods after the attack is a knock more than a pitch: not checked, and counted as such.
             // The start of a note is not judged: an attack has no pitch yet, and the room still holds the note before.
             let (from, to) = (at + (0.3 * long).min(0.15).max(0.06), at + long);
-            if song["rings"] == true && notes.iter().enumerate().any(|(k, n)| k != i && n[0] < to) || notes.iter().enumerate().any(|(k, n)| k != i && n[0] < to - 1e-4 && n[0] + n[1] > at + 1e-4) || to - from < (8.0 / pitch_check::hz(*midi)).max(0.08) { left += 1; continue; }
+            if song["section"] == true || song["rings"] == true && notes.iter().enumerate().any(|(k, n)| k != i && n[0] < to) || notes.iter().enumerate().any(|(k, n)| k != i && n[0] < to - 1e-4 && n[0] + n[1] > at + 1e-4) || to - from < (8.0 / pitch_check::hz(*midi)).max(0.08) { left += 1; continue; }
             let part = &x[((from * rate) as usize).min(x.len())..((to * rate) as usize).min(x.len())];
             let v = if song["struck"] == true { judge_struck(&x[((at * rate) as usize).min(x.len())..((to * rate) as usize).min(x.len())], rate, *midi) } else { judge(part, rate, *midi) };
             match v.fault { None => good += 1, Some(f) => bad.push(format!("     {at:6.2}s note {midi:3}: {f} ({:+.0} cents, periodic {:.2}, {:.0}% of the note, {:.0} dB)", v.cents, v.periodic, 100.0 * v.share, 20.0 * rms(part).max(1e-9).log10())) }

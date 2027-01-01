@@ -132,6 +132,9 @@ dependencies = [
 [[package]]
 name = "plucked-string-core"
 version = "0.1.1"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "proc-macro2"
@@ -233,6 +236,7 @@ dependencies = [
  "soraoto-synth-acoustic-guitar",
  "soraoto-synth-fretted",
  "soraoto-synth-grand-piano",
+ "soraoto-synth-instruments",
  "soraoto-synth-physical",
 ]
 
@@ -266,6 +270,16 @@ name = "soraoto-synth-grand-piano"
 version = "0.1.1"
 dependencies = [
  "serde_json",
+ "soraoto-dsp",
+]
+
+[[package]]
+name = "soraoto-synth-instruments"
+version = "0.1.1"
+dependencies = [
+ "libm",
+ "pitch-check",
+ "plucked-string-core",
  "soraoto-dsp",
 ]
 

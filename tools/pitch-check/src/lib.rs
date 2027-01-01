@@ -15,18 +15,32 @@ pub fn hz(midi: f64) -> f64 { 440.0 * libm::exp2((midi - 69.0) / 12.0) }
 pub fn cents(a: f64, b: f64) -> f64 { 1200.0 * libm::log2(a / b) }
 pub fn rms(x: &[f32]) -> f64 { (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt() }
 
-/// How alike `x` is to itself `lag` samples later: -1 to 1.
-fn alike(x: &[f64], lag: usize) -> f64 {
-    let (a, b) = (&x[..x.len() - lag], &x[lag..]);
-    let (mut ab, mut aa, mut bb) = (0.0, 1e-30, 1e-30);
-    for (a, b) in a.iter().zip(b) { ab += a * b; aa += a * a; bb += b * b; }
-    ab / f64::sqrt(aa * bb)
+/// How much `x` is like itself after each lag from `lo` to `hi`, from -1 to 1. Eight lags at a time, each summed in the same order as alone.
+fn alike(x: &[f64], lo: usize, hi: usize) -> Vec<f64> {
+    const LANES: usize = 8;
+    let mut power = Vec::with_capacity(x.len()); let mut sum = 1e-30;
+    for v in x { sum += v * v; power.push(sum); }
+    let mut out = Vec::with_capacity(hi - lo + LANES);
+    for lag in (lo..=hi).step_by(LANES) {
+        let (mut ab, mut bb) = ([0.0; LANES], [1e-30; LANES]);
+        let common = (x.len() + 1).saturating_sub(lag + LANES);
+        for (a, b) in x[..common].iter().zip(x[lag.min(x.len())..].windows(LANES)) {
+            let b: &[f64; LANES] = b.try_into().unwrap();
+            for l in 0..LANES { ab[l] += a * b[l]; bb[l] += b[l] * b[l]; }
+        }
+        for l in 0..LANES.min(hi + 1 - lag) {
+            let lag = lag + l;
+            for i in common..x.len() - lag { ab[l] += x[i] * x[i + lag]; bb[l] += x[i + lag] * x[i + lag]; }
+            out.push(ab[l] / f64::sqrt(power[x.len() - lag - 1] * bb[l]));
+        }
+    }
+    out
 }
 /// The lag between `from` and `to` at which `x` is most like itself, between the samples too.
 fn best(x: &[f64], from: f64, to: f64) -> (f64, f64) {
     let (lo, hi) = ((from as usize).max(2), (to as usize + 1).min(x.len().saturating_sub(8)));
     if hi <= lo { return (from, 0.0); }
-    let v: Vec<f64> = (lo..=hi).map(|l| alike(x, l)).collect();
+    let v: Vec<f64> = alike(x, lo, hi);
     let i = (0..v.len()).fold(0, |m, i| if v[i] > v[m] { i } else { m });
     let (mut d, mut top) = (0.0, v[i]);
     if i > 0 && i + 1 < v.len() {
@@ -144,6 +158,17 @@ pub fn judge_struck(x: &[f32], rate: f64, midi: f64) -> Verdict {
 mod tests {
     use super::*;
     const TAU: f64 = std::f64::consts::TAU;
+    #[test]
+    fn many_lags_at_once_are_as_each_alone() {
+        let x: Vec<f64> = tone(311.0, &[(1.0, 0.3), (3.0, 0.1)], 20.0, 0.02)[..900].iter().map(|v| *v as f64).collect();
+        for (lo, hi) in [(2, 2), (100, 111), (140, 892), (885, 892)] {
+            for (lag, all) in (lo..=hi).zip(alike(&x, lo, hi)) {
+                let (mut ab, mut aa, mut bb) = (0.0, 1e-30, 1e-30);
+                for (a, b) in x.iter().zip(&x[lag..]) { ab += a * b; aa += a * a; bb += b * b; }
+                assert_eq!(all.to_bits(), (ab / f64::sqrt(aa * bb)).to_bits(), "lag {lag}");
+            }
+        }
+    }
     /// Partials (number, strength) at `f`, with a vibrato in cents and noise.
     fn tone(f: f64, partials: &[(f64, f64)], sway: f64, noise: f64) -> Vec<f32> {
         let (mut phase, mut seed) = (0.0, 1u32);

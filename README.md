@@ -4,7 +4,7 @@
 ![Rust](https://img.shields.io/badge/Rust-no__std-orange?logo=rust)
 ![WebAssembly](https://img.shields.io/badge/WebAssembly-simd128-654FF0?logo=webassembly&logoColor=white)
 
-[soraotoDSL](https://github.com/puchinya/soraoto_dsl) 向けの総合音源プラグインです。ウェーブテーブルのシンセサイザーから、グランドピアノ、ギター、ベース、管弦楽器、歌声まで、18種類の音源モデルを1つにまとめています。
+[soraotoDSL](https://github.com/puchinya/soraoto_dsl) 向けの総合音源プラグインです。ウェーブテーブルのシンセサイザーから、グランドピアノ、ギター、ベース、管弦楽器、歌声まで、27種類の音源モデルを1つにまとめています。
 
 録音サンプルは使わず、すべての音を計算で合成します。
 
@@ -12,6 +12,7 @@
 
 - **103個のプリセット:** 楽器名やシンセサイザーの音色名で選べます。音量はすべてそろえてあります。
 - **弦1本ずつの物理モデル:** ギター、ベース、ウクレレ、マンドリン、12弦ギター、バンジョーは、弦、胴、ピックアップの振動を計算します。
+- **管弦楽器と声も1つずつ:** 弓と松脂、リード、唇、管の中の空気、音板、声帯の動きを計算し、スラーは1本の楽器のままつなぎます。
 - **人が弾くようなストローク:** 3音以上の和音は、弦ごとに時間をずらして鳴ります。書く順序でダウンとアップを選べます。
 - **奏法に対応:** ハンマリング、プリング、スライド、パームミュート、ハーモニクス、スラップなどを使えます。
 - **専用画面:** 選んだ音源に効くつまみだけを表示します。日本語と英語に対応しています。
@@ -22,11 +23,15 @@
 | 種類 | モデル |
 | --- | --- |
 | シンセサイザー | `wavetable` |
-| 鍵盤 | `concert_grand` `tine` |
+| 鍵盤 | `concert_grand` |
 | ギター | `acoustic_guitar` `twelve_string` `electric_guitar` |
 | ベース | `electric_bass` `acoustic_bass` `upright_bass` |
-| 撥弦楽器 | `ukulele` `mandolin` `banjo` `pluck` |
-| 弦楽器、管楽器、声 | `bowed` `flute` `reed` `brass` `vocal` |
+| 撥弦楽器 | `ukulele` `mandolin` `banjo` `plucked_string` |
+| 弦楽器 | `solo_strings` `string_section` |
+| 管楽器 | `woodwind` `orchestral_brass` `pipe_organ` `free_reed` |
+| 鍵盤打楽器 | `chromatic_percussion` |
+| 声 | `singer` |
+| 軽い物理モデル | `pluck` `tine` `bowed` `flute` `reed` `brass` `vocal` |
 
 ## インストール
 
@@ -110,6 +115,7 @@ crates/
   physical/          弦、管、リード、金管、声の物理モデル
   grand-piano/       グランドピアノ
   acoustic-guitar/   アコースティックギターを音源モデルとして鳴らす
+  instruments/       弦、管、オルガン、声、鍵盤打楽器の物理モデルと奏者
   fretted/           そのほかのギター、ベースの仲間を音源モデルとして鳴らす
   plucked-string-core/  弦、胴、ピックアップ、奏法の共通の部品
   *-core/            楽器そのもの（エレキギター、ベース、ウクレレ、バンジョーなど）
@@ -117,7 +123,7 @@ metadata/            パラメータ、プリセット、専用画面、ガイ�
 tests/plugin/        ビルドしたプラグインの試験
 tools/               ビルド、試聴、データの生成、ピアノの調整の道具
 samples/             デモで鳴らす曲
-experiments/         弦の計算方式の試作と、負荷の測定
+experiments/         弦の計算方式の試作、管弦楽器の検査と試聴、負荷の測定
 docs/                仕様書、設計書
 ```
 

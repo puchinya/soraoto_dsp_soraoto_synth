@@ -1,6 +1,7 @@
 //! Soraoto Synth: a polyphonic instrument. Its voices are two morphing wavetable oscillators with a sub-oscillator and noise,
 //! one of the physical models of `soraoto-synth-physical`, or the hammers of the concert grand of `soraoto-synth-grand-piano`. The guitar of
-//! `soraoto-synth-acoustic-guitar` and the instruments of `soraoto-synth-fretted` have strings of their own instead of voices.
+//! `soraoto-synth-acoustic-guitar` and the instruments of `soraoto-synth-fretted` and `soraoto-synth-instruments` have players of their own
+//! instead of voices.
 #![cfg_attr(target_arch = "wasm32", no_std)]
 mod output;
 mod patch;
@@ -13,6 +14,7 @@ use patch::{Patch, Source, Values as Plain};
 use soraoto_dsp::{math::sine_turns_x4, rng::Noise, simd::F32x4, svf};
 use soraoto_synth_acoustic_guitar::{AcousticGuitar, PARAMS as GUITAR_PARAMS};
 use soraoto_synth_fretted::{Fretted, Kind, StrumParams};
+use soraoto_synth_instruments::{Family, Player};
 use soraoto_synth_grand_piano::{key_of, GrandPiano, Settings, KEYS};
 use soraoto_synth_physical::Pluck;
 use soraoto_plugin_sdk::{export_plugin, include_metadata, Audio, Buffer, Change, Config, Event, Heap, Metadata, Plugin, Values};
@@ -49,6 +51,8 @@ struct Synth {
     guitar_built: bool,
     /// One of the other fretted instruments. It is built when it is selected.
     fretted: Buffer<Fretted>,
+    /// Strings, winds, reeds, bars and singers: one family of them at a time. It is built when it is selected.
+    player: Buffer<Player>,
     /// The filter behind the electric ones.
     tone: svf::Svf,
     offline: bool,
@@ -75,7 +79,7 @@ pub struct SoraotoSynth {
 /// Gain of each engine model, in the order of `engine_model`: with the default values every model is as loud as the
 /// specification asks. Measured with `cargo run --release -p soraoto-synth --example render -- --quiet --models`.
 #[rustfmt::skip]
-const LEVELS: [f32; 18] = [
+const LEVELS: [f32; 27] = [
     1.52, // wavetable
     3.75, // pluck
     2.32, // tine
@@ -94,6 +98,8 @@ const LEVELS: [f32; 18] = [
     3.67, // mandolin
     2.47, // twelve_string
     3.13, // banjo
+    // These have a level for each instrument in their own crate.
+    1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0,
 ];
 
 /// The value of `engine_model` for the concert grand.
@@ -104,6 +110,19 @@ const GUITAR: f32 = 9.0;
 const FRETTED: f32 = 10.0;
 /// Where the settings of each of them begin. They stand in one row, in the order it wants them.
 const FRETTED_ROWS: [usize; Kind::ALL.len()] = [p::ELECTRIC_GUITAR_MODEL, p::ELECTRIC_BASS_MODEL, p::ACOUSTIC_BASS_MODEL, p::UPRIGHT_BASS_MODEL, p::UKULELE_MODEL, p::MANDOLIN_MODEL, p::TWELVE_STRING_MODEL, p::BANJO_MODEL];
+
+/// The value for the first of `Family::ALL`. The others follow.
+const FAMILIES: f32 = FRETTED + Kind::ALL.len() as f32;
+/// Where the settings of each of them begin. They stand in one row, in the order it wants them.
+const FAMILY_ROWS: [usize; Family::ALL.len()] = [p::SOLO_STRINGS_MODEL, p::STRING_SECTION_TECHNIQUE, p::WOODWIND_MODEL, p::ORCHESTRAL_BRASS_MODEL, p::PIPE_ORGAN_PRINCIPAL_8, p::FREE_REED_MODEL, p::PLUCKED_STRING_MODEL, p::CHROMATIC_PERCUSSION_MODEL, p::SINGER_MODEL];
+
+fn family(model: f32) -> Option<Family> {
+    if model < FAMILIES { None } else { Family::ALL.get((model - FAMILIES) as usize).copied() }
+}
+
+fn family_settings(family: Family, v: &Plain) -> &[f32] {
+    &v[FAMILY_ROWS[family as usize]..][..family.params()]
+}
 
 fn fretted_kind(model: f32) -> Option<Kind> {
     if model < FRETTED { None } else { Kind::ALL.get((model - FRETTED) as usize).copied() }
@@ -202,7 +221,8 @@ impl Synth {
     }
 
     /// The guitar takes over from the voices, or they from it.
-    fn change_model(&mut self, model: f32) {
+    fn change_model(&mut self, v: &Plain) {
+        let model = v[p::ENGINE_MODEL];
         if model >= GUITAR {
             (self.active, self.held_count) = (0, 0);
             self.decimators = [Decimator::new(), Decimator::new()];
@@ -211,6 +231,10 @@ impl Synth {
         self.fretted[0].reset();
         if let Some(kind) = fretted_kind(model) {
             self.fretted[0].select(kind, self.rate);
+        }
+        self.player[0].rest();
+        if let Some(family) = family(model) {
+            self.player[0].select(family, family_settings(family, v), self.rate);
         }
         if model == GUITAR {
             if !self.guitar_built {
@@ -281,6 +305,17 @@ impl Synth {
         }
         if quiet && self.tone.peak() < 1e-6 {
             self.tone = svf::Svf::default();
+        }
+    }
+
+    /// The same for the strings, winds, reeds, bars and singers.
+    fn play_family(&mut self, family: Family, v: &Plain, left: &mut [f32], right: &mut [f32]) {
+        self.player[0].set(family_settings(family, v), on(v[p::SUSTAIN_PEDAL]));
+        self.player[0].process(left, right);
+        for (l, r) in left.iter_mut().zip(right) {
+            let [_, gain] = self.follow(v);
+            let [x, y, ..] = saturate(F32x4::new([*l, *r, 0.0, 0.0]), v[p::SATURATION]).to_array();
+            [*l, *r] = self.finish([x, y], v, gain);
         }
     }
 
@@ -391,6 +426,7 @@ impl Synth {
             self.guitar[0].reset();
         }
         self.fretted[0].reset();
+        self.player[0].reset();
         self.tone = svf::Svf::default();
     }
 
@@ -480,7 +516,7 @@ impl Synth {
 
     fn silent(&self, v: &Plain) -> bool {
         let near = |i: usize, index: usize| self.smooth.is_none_or(|s| (s[i] - v[index]).abs() <= 0.0001 * v[index]);
-        self.active == 0 && (v[p::ENGINE_MODEL] != PIANO || self.piano[0].silent()) && (v[p::ENGINE_MODEL] != GUITAR || self.guitar[0].silent()) && (v[p::ENGINE_MODEL] < FRETTED || (self.fretted[0].silent() && self.tone.peak() == 0.0)) && self.chorus.silent() && self.decimators.iter().take(v[p::OVERSAMPLE] as usize).all(Decimator::silent) && near(0, p::FILTER_CUTOFF) && near(1, p::MASTER_GAIN)
+        self.active == 0 && (v[p::ENGINE_MODEL] != PIANO || self.piano[0].silent()) && (v[p::ENGINE_MODEL] != GUITAR || self.guitar[0].silent()) && (v[p::ENGINE_MODEL] < FRETTED || (self.player[0].silent() && self.fretted[0].silent() && self.tone.peak() == 0.0)) && self.chorus.silent() && self.decimators.iter().take(v[p::OVERSAMPLE] as usize).all(Decimator::silent) && near(0, p::FILTER_CUTOFF) && near(1, p::MASTER_GAIN)
     }
 }
 
@@ -488,7 +524,7 @@ impl Plugin for SoraotoSynth {
     const METADATA: &'static Metadata = &METADATA;
 
     fn heap_bytes(config: &Config) -> usize {
-        Tables::heap_bytes() + Heap::bytes::<f32>(VOICES * string_len(config)) + Heap::bytes::<GrandPiano>(1) + Heap::bytes::<AcousticGuitar>(1) + Heap::bytes::<Fretted>(1) + Chorus::heap_bytes(config)
+        Tables::heap_bytes() + Heap::bytes::<f32>(VOICES * string_len(config)) + Heap::bytes::<GrandPiano>(1) + Heap::bytes::<AcousticGuitar>(1) + Heap::bytes::<Fretted>(1) + Heap::bytes::<Player>(1) + Chorus::heap_bytes(config)
     }
 
     fn new(config: &Config, heap: &mut Heap) -> Self {
@@ -505,6 +541,7 @@ impl Plugin for SoraotoSynth {
             guitar: heap.take(1),
             guitar_built: false,
             fretted: heap.take(1),
+            player: heap.take(1),
             tone: svf::Svf::default(),
             offline: config.offline,
             active: 0,
@@ -526,7 +563,7 @@ impl Plugin for SoraotoSynth {
         self.patch = None;
         let (is, v) = (on(change.value), self.values.get());
         match index {
-            p::ENGINE_MODEL => self.synth.change_model(change.value),
+            p::ENGINE_MODEL => self.synth.change_model(v),
             p::SUSTAIN_PEDAL if was != is => self.synth.sustain(is),
             p::SOSTENUTO_PEDAL if was != is => self.synth.sostenuto(is, on(v[p::SUSTAIN_PEDAL])),
             _ => {}
@@ -550,6 +587,17 @@ impl Plugin for SoraotoSynth {
                 Event::NoteOn { id, pitch, velocity, articulation, length, .. } => fretted.note_on(id, pitch, velocity, articulation, length),
                 Event::NoteOff { id, velocity } => fretted.note_off(id, velocity),
                 Event::Expression { id, expression, value } => fretted.express(id, expression, value as f32),
+                Event::Controller { .. } => {}
+            };
+        }
+        if let Some(family) = family(v[p::ENGINE_MODEL]) {
+            let player = &mut self.synth.player[0];
+            // What was set since the last sound counts for a note that begins now.
+            player.set(family_settings(family, v), on(v[p::SUSTAIN_PEDAL]));
+            return match event {
+                Event::NoteOn { id, pitch, velocity, articulation, .. } => player.note_on(id, pitch, velocity, articulation),
+                Event::NoteOff { id, .. } => player.note_off(id),
+                Event::Expression { id, expression, value } => player.express(id, expression, value as f32),
                 Event::Controller { .. } => {}
             };
         }
@@ -585,6 +633,9 @@ impl Plugin for SoraotoSynth {
             }
             if let Some(kind) = fretted_kind(v[p::ENGINE_MODEL]) {
                 return synth.play_fretted(kind, v, &mut left[range.clone()], &mut right[range]);
+            }
+            if let Some(family) = family(v[p::ENGINE_MODEL]) {
+                return synth.play_family(family, v, &mut left[range.clone()], &mut right[range]);
             }
             let ramp = range.len() < frames;
             synth.prepare_piano(range.len(), v);
@@ -660,8 +711,8 @@ mod tests {
 
     #[test]
     fn every_preset_sounds_and_ends_in_silence() {
-        for (id, _) in METADATA.presets {
-            let mut rig = Synth::new(RATE).preset(*id);
+        let check = |id: u32| {
+            let mut rig = Synth::new(RATE).preset(id);
             assert!(rig.plugin.can_sleep());
             on(&mut rig, 57.0);
             assert!(!rig.plugin.can_sleep());
@@ -673,7 +724,14 @@ mod tests {
                 rig.plugin.can_sleep()
             });
             assert!(seconds.is_some() && peak(&run(&mut rig, 128)[0]) == 0.0, "preset {id} does not end");
-        }
+        };
+        // Each has an engine of its own, so a few can play at the same time.
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| while let Some((id, _)) = METADATA.presets.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { check(*id); });
+            }
+        });
     }
 
     #[test]
@@ -711,7 +769,7 @@ mod tests {
 
     #[test]
     fn plays_the_same_again_after_a_reset() {
-        for model in [0.0, GUITAR, FRETTED, FRETTED + 7.0] {
+        for model in [0.0, GUITAR, FRETTED, FRETTED + 7.0].into_iter().chain((0..Family::ALL.len()).map(|f| FAMILIES + f as f32)) {
             let mut rig = synth(&[(p::ENGINE_MODEL, model)]);
             let play = |rig: &mut Synth| {
                 [48.0, 60.0, 67.0].into_iter().for_each(|k| on(rig, k));
@@ -720,7 +778,7 @@ mod tests {
             let first = play(&mut rig);
             rig.plugin.reset();
             assert!(rig.plugin.can_sleep());
-            assert!(first == play(&mut rig));
+            assert!(first == play(&mut rig), "{model}");
         }
     }
 
@@ -787,6 +845,50 @@ mod tests {
             set(&mut rig, p::ENGINE_MODEL, if i + 1 < Kind::ALL.len() { FRETTED + i as f32 + 1.0 } else { 0.0 });
             run(&mut rig, 48000);
             assert!(rig.plugin.can_sleep(), "{i}");
+        }
+    }
+
+    /// A family gets its settings as one row too. The first one chooses the instrument, except for the organ.
+    #[test]
+    fn the_settings_of_the_families_stand_in_rows() {
+        let ends = FAMILY_ROWS.into_iter().skip(1).chain([METADATA.params.len()]);
+        for ((family, row), end) in Family::ALL.into_iter().zip(FAMILY_ROWS).zip(ends) {
+            assert_eq!(row + family.params(), end, "{family:?}");
+            let x = &METADATA.params[row];
+            if family != Family::PipeOrgan {
+                assert_eq!([x.plain(0.0), x.plain(1.0)], [0.0, family.models() as f32 - 1.0], "{family:?}");
+            }
+        }
+        let engine = &METADATA.params[p::ENGINE_MODEL];
+        assert_eq!(engine.plain(1.0), FAMILIES + Family::ALL.len() as f32 - 1.0);
+    }
+
+    /// Every instrument of every family, one after the other, each while a note of the one before still sounds.
+    #[test]
+    fn a_change_between_families_leaves_nothing_behind() {
+        let mut rig = synth(&[(p::ENGINE_MODEL, FAMILIES), (p::CHORUS_MIX, 0.0)]);
+        for (i, (family, row)) in Family::ALL.into_iter().zip(FAMILY_ROWS).enumerate() {
+            for model in 0..family.models() {
+                set(&mut rig, p::ENGINE_MODEL, 0.0);
+                run(&mut rig, 4800);
+                assert!(rig.plugin.can_sleep(), "{family:?} {model}");
+                set(&mut rig, p::ENGINE_MODEL, FAMILIES + i as f32);
+                if model > 0 {
+                    on(&mut rig, 60.0);
+                    run(&mut rig, 2400);
+                    set(&mut rig, row, model as f32);
+                }
+                let play = |rig: &mut Synth| {
+                    on(rig, 62.0);
+                    run(rig, 9600)
+                };
+                run(&mut rig, 4800);
+                let after = play(&mut rig);
+                let values = [(p::ENGINE_MODEL, FAMILIES + i as f32), (p::CHORUS_MIX, 0.0), (row, if family == Family::PipeOrgan { 1.0 } else { model as f32 })];
+                let fresh = play(&mut synth(&values));
+                assert!(peak(&after[0]) > 0.005, "{family:?} {model}");
+                assert!(after == fresh, "{family:?} {model}");
+            }
         }
     }
 

@@ -1,20 +1,13 @@
 //! Full physical models of the instruments that the synthesizer only sketches today. `examples/audition.rs` plays them next to today's sounds,
 //! `load.mjs` measures their load as WebAssembly, the programs in `src/bin` measure pitch, onset and level.
-pub mod bars;
-pub mod bore;
-pub mod free;
 pub mod measure;
-pub mod hands;
-pub mod plucked;
-pub mod same;
-pub mod strings;
-pub mod violin;
-pub mod voice;
-pub mod wind;
+pub use soraoto_synth_instruments::{Family, Player, bars, free, half, hands, plucked, same, strings, violin, voice};
+/// The winds with players who practise, for instruments and notes that are not in the table of the product yet.
+pub mod wind { pub use soraoto_synth_instruments::{kinds::*, practise::{parse, remember, Player as Wind}, wind::{four, Learnt, Wind as Alone}}; }
 
 use core::ptr::addr_of_mut;
 use plucked_string_core::{event::PlayEvent, string_wg::{Articulation, PickDirection}};
-enum One { Bowed(violin::Violin), Wind(wind::Wind), Reeds(free::Reeds), Bar(bars::Bar), Plucked(plucked::Plucked), Sung(voice::Singers), Guitar(Box<acoustic_guitar_core::GuitarEngine>, [[f32; 128]; 2], usize) }
+enum One { Bowed(Box<violin::Violin>), Wind(wind::Wind), Reeds(free::Reeds), Bar(bars::Bar), Plucked(Box<plucked::Plucked>), Sung(voice::Singers), Guitar(Box<acoustic_guitar_core::GuitarEngine>, [[f32; 128]; 2], usize), Product(Box<Player>, [[f32; 128]; 2], usize) }
 static mut ONE: Option<Box<One>> = None;
 
 /// One voice that holds a note, for `load.mjs`.
@@ -40,6 +33,15 @@ pub extern "C" fn setup(which: u32) {
         13 => wind(wind::Kind::Trombone, 50),
         // In the middle of a slur, for `same.mjs`.
         14 | 15 => { let (kind, from, to) = if which == 14 { (wind::Kind::Horn, 50, 55) } else { (wind::Kind::Clarinet, 58, 65) }; let mut w = wind::Wind::new(kind, r); w.note(from, 0.7, false); for _ in 0..9600 { w.next(); } w.note(to, 0.7, true); One::Wind(w) }
+        // An instrument of the product with a chord of six keys, as the plugin plays it: all models, family after family.
+        100.. => {
+            let (mut n, mut f) = (which as usize - 100, 0); while n >= Family::ALL[f].models() { n -= Family::ALL[f].models(); f += 1; }
+            let family = Family::ALL[f]; let mut settings = [n as f32, 0.5, 0.5, 0.5]; if family == Family::PipeOrgan { settings = [1.0, 0.6, 0.3, 0.9]; }
+            let mut p = soraoto_synth_instruments::zeroed::<Player>(); p.select(family, &settings, r as f32);
+            let low = match (family, n) { (Family::SoloStrings, 3) | (Family::OrchestralBrass, 3) => 31.0, (Family::SoloStrings, 2) | (Family::Woodwind, 2) | (Family::OrchestralBrass, 1 | 2) => 43.0, (Family::Woodwind, 6 | 7) | (Family::ChromaticPercussion, 3) => 74.0, _ => 55.0 };
+            for (i, step) in [0.0, 4.0, 7.0, 12.0, 16.0, 19.0].into_iter().enumerate() { p.note_on(i as u64 + 1, low + step, 0.7, 0); }
+            One::Product(p, [[0.0; 128]; 2], 128)
+        }
         _ => { let mut s = voice::Singers::new(r as f32, true, 4); s.note(60.0, 0.7, 0.0, false); One::Sung(s) }
     };
     unsafe { *addr_of_mut!(ONE) = Some(Box::new(one)) };
@@ -55,6 +57,7 @@ pub extern "C" fn run(blocks: u32) -> f32 {
 fn next() -> f32 {
     let one = unsafe { (*addr_of_mut!(ONE)).as_mut().unwrap() };
     match &mut **one { One::Bowed(v) => v.next()[0], One::Wind(v) => v.next(), One::Reeds(v) => v.next(), One::Bar(v) => v.next(), One::Plucked(v) => v.next()[0], One::Sung(v) => v.next()[0],
+        One::Product(p, out, at) => { if *at == 128 { let [l, r] = out; p.process(l, r); *at = 0; } *at += 1; out[0][*at - 1] + out[1][*at - 1] }
         One::Guitar(g, out, at) => { if *at == 128 { let [l, r] = out; g.process_block(l, r); *at = 0; } *at += 1; out[0][*at - 1] } }
 }
 

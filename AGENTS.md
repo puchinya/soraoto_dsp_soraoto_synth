@@ -11,8 +11,8 @@ Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git
 - Start documentation lookup at [`docs/README.md`](docs/README.md).
 - [`docs/specs/`](docs/specs/) owns the product contract (WHAT), [`docs/design/`](docs/design/) the implementation decisions (HOW). Neither can redefine the soraotoDSL language or the Plugin ABI, which `soraoto_dsl` owns (`docs/specs/soraotoDSL/`).
 - [`metadata/descriptor.json`](metadata/descriptor.json) owns parameters, enum values and articulations; [`metadata/presets.json`](metadata/presets.json) owns presets. Do not copy their contents into documents.
-- The instruments themselves (guitars, basses, ukulele, mandolin, banjo) are the crates `crates/*-core`. They know nothing of the plugin; `crates/fretted` and `crates/acoustic-guitar` play them as engine models. They came from `soraoto_dsp_guitar_phys`, which is no longer developed: never look there for the current state.
-- `src/generated_*.rs` of `crates/acoustic-guitar-core` is written by `python3 tools/generate_acoustic_guitar.py`. Do not edit it by hand.
+- The instruments themselves (guitars, basses, ukulele, mandolin, banjo) are the crates `crates/*-core`. They know nothing of the plugin; `crates/fretted` and `crates/acoustic-guitar` play them as engine models. Strings, winds, organ, percussion and singers, together with their players, are in `crates/instruments`; `experiments/instrument-models` holds their checks and the listening page. They came from `soraoto_dsp_guitar_phys`, which is no longer developed: never look there for the current state.
+- `src/generated_*.rs` of `crates/acoustic-guitar-core` is written by `python3 tools/generate_acoustic_guitar.py`. Do not edit it by hand. Nor edit `crates/instruments/winds.txt` and `src/generated_even.rs`: `cargo run --release --bin make_tables` in `experiments/instrument-models` writes them, and has to run again after a change to the calculation of winds, bowed or plucked strings.
 
 ## Documents and versions
 
@@ -50,4 +50,5 @@ Use `rtk` before shell commands. Use `rtk gh` for GitHub operations and `rtk git
 - After any branch switch, run `rtk cargo clean` before building, here and in `experiments/string-method`.
 - Run what the change touches: `cargo test --workspace`, `python3 tools/build_plugin.py`, `node tests/plugin/sounds.test.ts` (also with `--isolated`), `node tests/plugin/screen.test.ts`, `node crates/grand-piano/recordings/recordings.test.ts`. Set `SORAOTO_DSL_DIR` to a built checkout of `soraoto_dsl`.
 - `tests/plugin/sounds.json` records every preset. A hash may change only for a sound that was meant to change.
+- After a pull request is opened, an independent reviewer that did not write the change reviews it and leaves its findings as a comment on the pull request. Fix every finding that is a fault, then let the same reviewer look again, until none is left. The pull request says which tests ran on which commit and what they gave. The reviewer does not run the same unit tests again; it reads the code and the tests, and runs only what nobody has run yet, to settle a doubt. Merge only when the owner asks for it.
 - Report each check as PASS, FAIL, NOT RUN, or BLOCKED with the command and result.

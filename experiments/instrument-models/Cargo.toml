@@ -12,8 +12,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 pitch-check = { path = "../../tools/pitch-check" }
-# The same bits everywhere, which the functions of the system do not give.
-libm = "0.2"
+# The models themselves are in the product.
+soraoto-synth-instruments = { path = "../../crates/instruments", features = ["practice"] }
 # The load that no new instrument may exceed.
 acoustic-guitar-core = { path = "../../crates/acoustic-guitar-core" }
 plucked-string-core = { path = "../../crates/plucked-string-core" }

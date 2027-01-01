@@ -38,8 +38,10 @@ fn held(root: i32, stroke: Stroke) -> Phrase {
     p
 }
 
-pub trait Player: Send { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2]; }
-struct Bowed(Vec<(u64, Violin)>, bool);
+pub trait Player: Send { fn on(&mut self, id: u64, n: &Note); fn off(&mut self, id: u64); fn next(&mut self) -> [f32; 2];
+    /// The wind, if it is a single one whose kind can be calculated four at a time.
+    fn wind(&mut self) -> Option<&mut Wind> { None } }
+struct Bowed(Vec<(u64, Box<Violin>)>, bool);
 impl Player for Bowed {
     // A line is one bow arm: a slur goes on with the bow that is on the string.
     fn on(&mut self, id: u64, n: &Note) { let i = if self.1 { (id % self.0.len() as u64) as usize } else { 0 }; self.0[i].0 = id; self.0[i].1.play(1, n.midi as f64, n.vel, n.stroke); }
@@ -50,6 +52,7 @@ impl Player for Bowed {
 struct Blown { all: Vec<(u64, f32, Wind)>, ranks: Vec<(wind::Kind, i32, f32, f32)>, next: usize }
 impl Player for Blown {
     fn on(&mut self, id: u64, n: &Note) { let players = self.all.len() / self.ranks.len(); if n.stroke == Stroke::Legato { self.next = (self.next + players - 1) % players; } for r in 0..self.ranks.len() { let i = self.next * self.ranks.len() + r; let step = self.ranks[r].1; self.all[i].0 = id; self.all[i].2.note(n.midi + step, n.vel, n.stroke == Stroke::Legato); } self.next = (self.next + 1) % (self.all.len() / self.ranks.len()); }
+    fn wind(&mut self) -> Option<&mut Wind> { if self.all.len() == 1 && self.all[0].2.kind().in_fours() { Some(&mut self.all[0].2) } else { None } }
     fn off(&mut self, id: u64) { for w in &mut self.all { if w.0 == id { w.2.off(); } } }
     fn next(&mut self) -> [f32; 2] { let n = self.ranks.len(); let mut o = [0.0; 2]; for (i, w) in self.all.iter_mut().enumerate() { let (_, _, g, pan) = self.ranks[i % n]; let x = w.2.next() * g; o[0] += x * (1.0 - pan); o[1] += x * (1.0 + pan); } o }
 }
@@ -65,7 +68,7 @@ impl Player for Bars {
     fn off(&mut self, id: u64) { for v in &mut self.0 { if v.0 == id { v.1.off(); } } }
     fn next(&mut self) -> [f32; 2] { let x = self.0.iter_mut().map(|v| v.1.next()).sum(); [x; 2] }
 }
-impl Player for Plucked { fn on(&mut self, id: u64, n: &Note) { self.note(id, n.midi as f32, n.vel as f32); } fn off(&mut self, id: u64) { Plucked::off(self, id); } fn next(&mut self) -> [f32; 2] { Plucked::next(self) } }
+impl Player for Box<Plucked> { fn on(&mut self, id: u64, n: &Note) { self.note(id, n.midi as f32, n.vel as f32); } fn off(&mut self, id: u64) { Plucked::off(self, id); } fn next(&mut self) -> [f32; 2] { Plucked::next(self) } }
 struct Sung(Vec<(u64, Singers)>, f32, usize);
 impl Player for Sung {
     fn on(&mut self, id: u64, n: &Note) { let i = self.2; self.2 = (i + 1) % self.0.len(); self.0[i].0 = id; self.0[i].1.note(n.midi as f32, n.vel as f32, self.1, n.stroke == Stroke::Legato); }
@@ -89,7 +92,7 @@ pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
     };
     let one = |k, root, sway| wind(sung(root), &[(k, 0, 1.0, 0.0)], 1, sway);
     let bar = |k, root, fan: f32| -> Made { (struck(root, full), Box::new(Bars((0..16).map(|_| { let mut b = Bar::new(k, r as f32); b.fan_hz = fan; (0, b) }).collect(), 0))) };
-    let pluck = |k, root, ranks: &[f32]| -> Made { let mut p = Plucked::new(k, r as f32); p.ranks = ranks.to_vec(); (struck(root, full), Box::new(p)) };
+    let pluck = |k, root, ranks: &[f32]| -> Made { let mut p = Plucked::new(k, r as f32); p.ranks[..ranks.len()].copy_from_slice(ranks); p.rank_count = ranks.len(); (struck(root, full), Box::new(p)) };
     let reeds = |phrase, mouth, tremble: f32, set| -> Made { (phrase, Box::new(Free((0..8).map(|_| { let mut v = Reeds::new(r as f32, mouth); v.tremble = if plain() { 0.0 } else { tremble }; (0, v) }).collect(), set, 0))) };
     use wind::Kind as W;
     match name {
@@ -102,7 +105,7 @@ pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
         "accordion" => reeds(held(60, Stroke::Detache), false, 0.0, [(0.0, 1.0), (0.12, 0.8), (-0.10, 0.7), (-12.0, 0.6)]),
         "harmonica" => reeds(sung(67), true, 0.25, [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
         "church_organ" => wind(held(55, Stroke::Detache), &[(W::Pipe, 0, 1.0, -0.2), (W::Pipe, 12, 0.6, 0.3), (W::Pipe, 24, 0.3, -0.3), (W::StoppedPipe, -12, 0.9, 0.1)], 6, 0.0),
-        "harp_glass" => pluck(plucked::Kind::Harp, 55, &[0.0]), "harpsichord" => pluck(plucked::Kind::Harpsichord, 55, &[0.0, 0.02]), "koto" => pluck(plucked::Kind::Koto, 55, &[0.0]), "shamisen" => pluck(plucked::Kind::Shamisen, 52, &[0.0]), "sitar" => pluck(plucked::Kind::Sitar, 49, &[0.0]), "clavinet" => pluck(plucked::Kind::Clavinet, 48, &[0.0]), "pizzicato_strings" => pluck(plucked::Kind::Pizzicato, 60, &[0.0]),
+        "harp_glass" => pluck(plucked::Kind::Harp, 55, &[0.0]), "harpsichord" => pluck(plucked::Kind::Harpsichord, 55, &[0.0, 0.02]), "koto" => pluck(plucked::Kind::Koto, 55, &[0.0]), "shamisen" => pluck(plucked::Kind::Shamisen, 52, &[0.0]), "sitar" => pluck(plucked::Kind::Sitar, 49, &[0.0]), "clavinet" => pluck(plucked::Kind::Clavinet, 48, &[0.0]), "pizzicato_strings" => pluck(plucked::Kind::Pizzicato, 60, &[0.0, 0.05, -0.04]),
         "ep_keys" => bar(bars::Kind::ElectricPiano, 52, 0.0), "celesta" => bar(bars::Kind::Celesta, 72, 0.0), "kalimba" => bar(bars::Kind::Kalimba, 60, 0.0), "music_box" => bar(bars::Kind::MusicBox, 72, 0.0), "marimba" => bar(bars::Kind::Marimba, 55, 0.0), "xylophone" => bar(bars::Kind::Xylophone, 72, 0.0), "vibraphone" => bar(bars::Kind::Vibraphone, 60, 5.2), "glockenspiel" => bar(bars::Kind::Glockenspiel, 79, 0.0),
         "vocal_ah" => (sung(60), Box::new(Sung(vec![(0, { let mut s = Singers::new(r as f32, true, 1); if plain() { s.vibrato = 0.0; } s })], 0.0, 0))),
         "choir_aah" => (held(55, Stroke::Detache), Box::new(Sung((0..8).map(|_| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.4; (0, s) }).collect(), 0.0, 0))),
@@ -119,6 +122,7 @@ pub fn parts(name: &str, keys: &[i32], r: f64) -> Vec<(String, f64, Box<dyn Play
         "brass_pop" => vec![blown(W::Trumpet, 0), blown(W::Trombone, -12)],
         "church_organ" => vec![blown(W::Pipe, 0), blown(W::Pipe, 12), blown(W::Pipe, 24), blown(W::StoppedPipe, -12)],
         "accordion" => [0.0, 0.12, -0.10, -12.0].into_iter().enumerate().map(|(i, step)| (format!("reed {i}"), step as f64, Box::new(Free(vec![(0, Reeds::new(r as f32, false))], [(step, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], 0)) as Box<dyn Player>)).collect(),
+        "pizzicato_strings" => Plucked::new(plucked::Kind::Pizzicato, r as f32).ranks.into_iter().enumerate().map(|(who, off)| { let mut p = Plucked::new(plucked::Kind::Pizzicato, r as f32); p.ranks[0] = off; p.rank_count = 1; (format!("player {who}"), off as f64, Box::new(p) as Box<dyn Player>) }).collect(),
         "choir_aah" => (0..4).map(|who| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.0; s.only = Some(who); (format!("singer {who}"), s.off_by(who) as f64 / 100.0, Box::new(Sung(vec![(0, s)], 0.0, 0)) as Box<dyn Player>) }).collect(),
         _ => vec![],
     }
@@ -188,7 +192,7 @@ fn main() { instrument_models::wind::remember();
         let mut report = String::new();
         for (which, s) in [("new", &mut a), ("old", &mut o)] { if only && which == "old" { continue; } hall(s); let raw = loudness(s); let mut g = 10f64.powf((-23.0 - raw) / 20.0) as f32; let peak = s.iter().flatten().fold(0.0f32, |m, x| m.max(x.abs())); let limited = g * peak > 0.97; if limited { g = 0.97 / peak; }
             s.iter_mut().flatten().for_each(|x| *x *= g); write(&format!("{name}_{which}"), s);
-            let score: Vec<_> = phrase.iter().map(|n| (n.at, n.long, n.midi)).collect(); fs::write(format!("{DIR}/{name}_{which}.json"), serde_json::json!({ "wav": format!("{name}_{which}.wav"), "struck": dies_away(name), "rings": rings(name), "notes": score }).to_string()).unwrap(); report += &format!(" {which}: raw {raw:6.1} LUFS crest {:4.1} dB{} |", 20.0 * (peak as f64).log10() - raw, if limited { " peak-limited" } else { "" }); }
+            let score: Vec<_> = phrase.iter().map(|n| (n.at, n.long, n.midi)).collect(); fs::write(format!("{DIR}/{name}_{which}.json"), serde_json::json!({ "wav": format!("{name}_{which}.wav"), "struck": dies_away(name), "rings": rings(name), "section": *name == "pizzicato_strings", "notes": score }).to_string()).unwrap(); report += &format!(" {which}: raw {raw:6.1} LUFS crest {:4.1} dB{} |", 20.0 * (peak as f64).log10() - raw, if limited { " peak-limited" } else { "" }); }
         lines.lock().unwrap().push(format!("{name:18} native load {:5.2}% {} not finite {bad} |{report}{}{heard}", 100.0 * took / seconds, if same { "same bits" } else { "DIFFERENT BITS" }, if heard.is_empty() { "" } else { "\n      " }));
     }); });
     let mut lines = lines.into_inner().unwrap(); lines.sort(); println!("{}", lines.join("\n"));
