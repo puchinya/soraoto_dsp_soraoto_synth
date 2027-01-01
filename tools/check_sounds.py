@@ -2,7 +2,7 @@
 """Every check of the prototype sounds that a program can decide, in one command: `python3 tools/check_sounds.py [name ...]`.
 
 The limits stand in the tools that measure: `tools/pitch-check/src/lib.rs` (pitch), `examples/check.rs` (the whole range of an instrument),
-`tools/analyze_samples.py` (noise). Nobody judges a number here. What is over a limit and still no fault stands with its reason and its own
+`tools/noise-audit/src/lib.rs` (noise). Nobody judges a number here. What is over a limit and still no fault stands with its reason and its own
 limit in `experiments/instrument-models/exceptions.json`; everything else over a limit fails. An exception that is not needed any more
 fails too. Ends with 1 if anything failed or could not run. What it cannot decide is how a sound pleases: that is for the owner's ears."""
 import json
@@ -42,7 +42,7 @@ def sounds():
 
 def noise(name):
     """[(what, its numbers, the line that says why)]"""
-    _, text = run([sys.executable, ROOT / "tools/analyze_samples.py", FILES / f"{name}_new.wav"])
+    _, text = run([ROOT / "target/release/noise-audit", FILES / f"{name}_new.wav"])
     first, *rest = text.strip().split("\n")
     if "| OK" in first:
         return []
@@ -56,14 +56,14 @@ def main():
     want = sys.argv[1:] or sounds()
     cores = max(2, (os.cpu_count() or 4) - 2)
     must(["cargo", "build", "--profile", "quick", "--bins", "--example", "audition", "--example", "check"])
-    must(["cargo", "build", "--release", "-p", "pitch-check"], ROOT)
+    must(["cargo", "build", "--release", "-p", "pitch-check", "-p", "noise-audit"], ROOT)
     must(["cargo", "build", "--release", "--lib", "--target", "wasm32-unknown-unknown"])
     general = {}
     found = {name: [] for name in want}
     with ThreadPoolExecutor(cores) as pool:
         tools = {
             "the pitch check itself": pool.submit(run, ["cargo", "test", "--release", "-p", "pitch-check"], ROOT),
-            "the noise audit itself": pool.submit(run, [sys.executable, ROOT / "tools/test_analyze_samples.py"]),
+            "the noise audit itself": pool.submit(run, ["cargo", "test", "--release", "-p", "noise-audit"], ROOT),
             "same bits in WebAssembly": pool.submit(run, ["node", "same.mjs", WASM, MADE / "bits"]),
         }
         made = pool.submit(run, [MADE / "examples/audition", *want], NEW="1")

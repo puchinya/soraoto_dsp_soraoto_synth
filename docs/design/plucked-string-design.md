@@ -37,7 +37,7 @@ flowchart TD
 | `crates/twelve-string-core` | `#![no_std]` | ABI 非依存の 12 弦ギター（`TwelveStringEngine`）。オクターブと同音の複弦 6 組と胴を同時に解き、左右の音を出す。仕様は [12弦ギター仕様書](../specs/twelve-string-spec.md) |
 | `crates/banjo-core` | `#![no_std]` | ABI 非依存のバンジョー（`BanjoEngine`）。弦、駒、張った膜を同時に解き、左右の音を出す。仕様は [バンジョー仕様書](../specs/banjo-spec.md) |
 | `tools/instrument-demos` | `std` | 楽器を直接鳴らし、48 kHz 16-bit（TPDF ディザ付き）ステレオ WAV を書き出す。`.guitardsl` の曲も鳴らせる |
-| `tools/generate_acoustic_guitar.py` | Python 3 | プロファイルと 8 本の 6144-tap Body IR を Rust のソースにする。`tools/analyze_samples.py` は WAV を 9 項目で監査する |
+| `tools/generate_acoustic_guitar.py` | Python 3 | プロファイルと 8 本の 6144-tap Body IR を Rust のソースにする。`tools/noise-audit` は WAV を 9 項目で監査する |
 
 - **`acoustic-guitar-core` の完全 ABI 非依存性**: 入力イベントは純粋な Rust Enum（`PlayEvent`）で抽象化されており、プラグインとデモのどちらも同一のビット決定論的 DSP を駆動できる。
 - **共通の部品は 1 つのクレートにまとめる**: 部品どうしの結合が強く、別々に公開する相手もいないため、部品ごとにはクレートを分けず、モジュールで分ける。クレートを分けるのは楽器ごとである。

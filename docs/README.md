@@ -35,6 +35,7 @@
 | [音の検査の設計](design/sound-checks-design.md) | どの検査を、全部の音と特定のモデルのどちらにかけるか |
 | [音源モデルの設計](design/engine-models-design.md) | 呼び分けと状態の担当 |
 | [物理モデルの設計](design/physical-model-design.md) | 離散化、近似、SIMD |
+| [本格物理モデルの設計と検討の記録](design/full-physical-models-design.md) | 試作の計算方法、試して採用しなかったことと理由、残る限界 |
 | [グランドピアノの設計](design/grand-piano-design.md) | 計算方法、検証の記録 |
 | [アコースティックギターの設計](design/acoustic-guitar-design.md) | 弦と胴の取り込み、負荷 |
 | [ギターとベースの仲間の設計](design/fretted-instruments-design.md) | 音源の置き場所、弦の割り当て、負荷 |

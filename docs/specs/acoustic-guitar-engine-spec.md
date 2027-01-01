@@ -177,7 +177,7 @@
    - Jot 8ch FDN ルームテイルの高域バズ禁止およびステレオ空間無相関性
    - 全アーティキュレーション・全 4 モデル・Rosewood/Mahogany 専用 128 ms IR・Phosphor/80-20 Bronze 弦素材・マルチサンプルレート（`44.1 / 48 / 96 kHz`、96 kHz 低域テイル維持）の正常動作
 
-2. **9 カテゴリ WAV 自動ノイズ監査**（`python3 tools/analyze_samples.py`）:
+2. **9 カテゴリ WAV 自動ノイズ監査**（`cargo run --release -p noise-audit`）:
 
    | # | 監査項目 | 合格基準 |
    | :-: | --- | --- |

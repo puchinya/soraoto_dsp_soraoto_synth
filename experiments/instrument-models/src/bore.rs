@@ -86,15 +86,18 @@ pub const LANES: usize = 6;
 /// Up to 24 modes. `coming` is their sum without a new flow, `at_once` what one unit of flow adds in the same sample.
 #[derive(Clone)]
 pub struct Air {
-    gain: [[f32; 4]; LANES], a1: [[f32; 4]; LANES], a2: [[f32; 4]; LANES], out: [[f32; 4]; LANES],
+    gain: [[f32; 4]; LANES],
+    /// What a mode loses, 1 - r², and its stiffness, 1 - 2r cos w + r². The usual factors 2r cos w and -r² lie so close to 2 and -1 for a low
+    /// mode that f32 cannot take the small steps of a slur: one moves, the other does not, and the mode blows up.
+    loss: [[f32; 4]; LANES], stiff: [[f32; 4]; LANES], out: [[f32; 4]; LANES],
     y1: [[f32; 4]; LANES], ahead: [[f32; 4]; LANES], step: [[[f32; 4]; LANES]; 4], goal: [[[f32; 4]; LANES]; 4], left: u32,
     pub coming: f32, pub at_once: f32, drive: f32,
 }
 
 impl Air {
     pub fn new() -> Self {
-        let z = [[0.0; 4]; LANES];
-        Self { gain: z, a1: z, a2: z, out: z, y1: z, ahead: z, step: [z; 4], goal: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0 }
+        let (z, one) = ([[0.0; 4]; LANES], [[1.0; 4]; LANES]);
+        Self { gain: z, loss: one, stiff: one, out: z, y1: z, ahead: z, step: [z; 4], goal: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0 }
     }
     pub fn hush(&mut self) { let z = [[0.0; 4]; LANES]; (self.y1, self.ahead, self.coming, self.drive) = (z, z, 0.0, 0.0); }
     /// Lets all modes but `but` die within a few ms, so that this one can take over.
@@ -105,9 +108,18 @@ impl Air {
         } }
         self.coming = self.ahead.as_flattened().iter().sum();
     }
+    /// Gives mode `to` the part `share` of what rings in mode `from`, at its own pitch. Of both, sine and cosine of the step in a sample.
+    #[inline]
+    pub fn share(&mut self, from: usize, (s, c): (f32, f32), to: usize, (s2, c2): (f32, f32), share: f32) {
+        let (y, next) = (self.y1[from / 4][from % 4], self.ahead[from / 4][from % 4]);
+        let (u, p) = (share * y, share * (y * c - next) / s);
+        let more = u * c2 - p * s2;
+        self.y1[to / 4][to % 4] += u; self.ahead[to / 4][to % 4] += more; self.coming += more;
+    }
     /// Moves to these modes within `samples`; `ratio` shifts all of them.
     pub fn tune(&mut self, modes: &[Mode], ratio: f64, rate: f64, samples: u32) {
-        let mut to = [[[0.0f32; 4]; LANES]; 4];
+        // A mode that is not there forgets everything at once: both are 1.
+        let mut to = [[[0.0f32; 4]; LANES], [[1.0; 4]; LANES], [[1.0; 4]; LANES], [[0.0; 4]; LANES]];
         for i in 0..4 * LANES {
             let (l, k) = (i / 4, i % 4);
             let m = modes.get(i).copied().unwrap_or_default();
@@ -116,15 +128,16 @@ impl Air {
             let x = 0.5 * PI * hz / (m.q * rate);
             let r = (1.0 - x) / (1.0 + x);
             to[0][l][k] = (0.5 * (1.0 - r * r) * m.peak) as f32;
-            to[1][l][k] = (2.0 * r * (TAU * hz / rate).cos_s()) as f32;
-            to[2][l][k] = (-r * r) as f32;
+            let (gone, half) = (2.0 * x / (1.0 + x), (PI * hz / rate).sin_s());
+            to[1][l][k] = (gone * (1.0 + r)) as f32;
+            to[2][l][k] = (gone * gone + 4.0 * r * half * half) as f32;
             to[3][l][k] = m.out as f32;
         }
         if samples == 0 {
-            (self.gain, self.a1, self.a2, self.out) = (to[0], to[1], to[2], to[3]);
+            (self.gain, self.loss, self.stiff, self.out) = (to[0], to[1], to[2], to[3]);
             self.left = 0;
         } else {
-            for (n, now) in [&self.gain, &self.a1, &self.a2, &self.out].into_iter().enumerate() {
+            for (n, now) in [&self.gain, &self.loss, &self.stiff, &self.out].into_iter().enumerate() {
                 for l in 0..LANES { for k in 0..4 { self.step[n][l][k] = (to[n][l][k] - now[l][k]) / samples as f32; } }
             }
             (self.left, self.goal) = (samples, to);
@@ -137,11 +150,11 @@ impl Air {
         if self.left > 0 {
             self.left -= 1;
             for l in 0..LANES { for k in 0..4 {
-                self.gain[l][k] += self.step[0][l][k]; self.a1[l][k] += self.step[1][l][k];
-                self.a2[l][k] += self.step[2][l][k]; self.out[l][k] += self.step[3][l][k];
+                self.gain[l][k] += self.step[0][l][k]; self.loss[l][k] += self.step[1][l][k];
+                self.stiff[l][k] += self.step[2][l][k]; self.out[l][k] += self.step[3][l][k];
             } }
             // The sum of many small steps is not the goal, and a pole this close to the circle must not be off.
-            if self.left == 0 { [self.gain, self.a1, self.a2, self.out] = self.goal; }
+            if self.left == 0 { [self.gain, self.loss, self.stiff, self.out] = self.goal; }
             self.at_once = self.gain.as_flattened().iter().sum();
         }
         let (now, before) = (F32x4::splat(flow), F32x4::splat(self.drive));
@@ -150,7 +163,8 @@ impl Air {
         for l in 0..LANES {
             let g = F32x4::load(&self.gain[l]);
             let y = F32x4::load(&self.ahead[l]).add_mul(g, now).sanitize();
-            let ahead = F32x4::load(&self.a1[l]) * y + F32x4::load(&self.a2[l]) * F32x4::load(&self.y1[l]) - g * before;
+            let moved = y - F32x4::load(&self.y1[l]);
+            let ahead = y + (moved - F32x4::load(&self.loss[l]) * moved) - F32x4::load(&self.stiff[l]) * y - g * before;
             here = here + y;
             out = out.add_mul(F32x4::load(&self.out[l]), y);
             coming = coming + ahead;

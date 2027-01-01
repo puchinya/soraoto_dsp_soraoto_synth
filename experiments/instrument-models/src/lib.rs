@@ -38,6 +38,8 @@ pub extern "C" fn setup(which: u32) {
             One::Guitar(g, [[0.0; 128]; 2], 128)
         }
         13 => wind(wind::Kind::Trombone, 50),
+        // In the middle of a slur, for `same.mjs`.
+        14 | 15 => { let (kind, from, to) = if which == 14 { (wind::Kind::Horn, 50, 55) } else { (wind::Kind::Clarinet, 58, 65) }; let mut w = wind::Wind::new(kind, r); w.note(from, 0.7, false); for _ in 0..9600 { w.next(); } w.note(to, 0.7, true); One::Wind(w) }
         _ => { let mut s = voice::Singers::new(r as f32, true, 4); s.note(60.0, 0.7, 0.0, false); One::Sung(s) }
     };
     unsafe { *addr_of_mut!(ONE) = Some(Box::new(one)) };

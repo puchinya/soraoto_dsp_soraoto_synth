@@ -22,11 +22,30 @@ pub fn cell(midi: f64, x: &[f32], rate: f64) -> String {
     if r < 1e-3 { return "   silent                    ".into(); }
     format!("{:+5.0}c {} {:6.3} {:5.0}Hz {:3.0}ms |", cents(p, f), if c > 0.97 { "ok " } else { "BAD" }, r, bright(s, rate), onset(x, rate) * 1000.0)
 }
-/// A line of slurs between two keys: every interval up to an octave, up and down. A step that would leave the range goes the other way.
-pub fn slur_line(low: i32, high: i32, count: usize) -> Vec<i32> {
-    let mut v = vec![(low + high) / 2];
-    for step in [2, 5, -3, -7, 1, 12, -5, 4, -12, 3, 9, -1, -4, 7, -10, 6, 11, -8, -2, 10, -6, 8, -11, -9].into_iter().cycle().take(count - 1) {
-        let k = v[v.len() - 1]; v.push(if (low..=high).contains(&(k + step)) { k + step } else { k - step });
-    }
-    v
+/// One line in which every slur up to an octave between two keys comes exactly once, up and down.
+pub fn slur_line(low: i32, high: i32) -> Vec<i32> {
+    // As many slurs lead to a key as away from it, so the walk always closes, and what is left over is put in where it passes.
+    let mut left: Vec<Vec<i32>> = (low..=high).map(|a| (low..=high).filter(|b| a != *b && (a - b).abs() <= 12).collect()).collect();
+    let (mut way, mut line) = (vec![low], vec![]);
+    while let Some(k) = way.last() { match left[(k - low) as usize].pop() { Some(to) => way.push(to), None => line.push(way.pop().unwrap()) } }
+    line.reverse(); line
 }
+/// What a slur does, in dB against the same two notes played alone.
+pub struct Slurred { /** The lowest level within 150 ms, against the softer. */ pub dip: f64, /** The highest, against the louder. */ pub burst: f64, /** The level after 0.3 s, against the second. */ pub end: f64,
+    /** The sharpest step within 250 ms, in times the sharpest of the steady sound. */ pub click: f64 }
+fn step(x: &[f32]) -> f64 { x.windows(4).fold(0.0f32, |m, x| m.max((x[3] - 3.0 * x[2] + 3.0 * x[1] - x[0]).abs())) as f64 }
+/// `before`: the end of the first note, `x`: the second from the slur on, `alone`: levels of the two, `lower`: pitch of the lower one in Hz.
+pub fn slurred(before: &[f32], x: &[f32], alone: [f64; 2], lower: f64, rate: f64) -> Slurred {
+    let at = |t: f64| (t * rate) as usize; let db = |x: f64| 20.0 * x.max(1e-12).log10();
+    // Two periods at least, or the wave itself would count as a dip.
+    let w = at(0.01f64.max(2.0 / lower));
+    let (least, most) = (0..at(0.15)).step_by(w / 2).map(|t| rms(&x[t..t + w])).fold((f64::MAX, 0.0f64), |m, l| (m.0.min(l), m.1.max(l)));
+    let steady = step(before).max(step(&x[at(0.3)..]));
+    let first: Vec<f32> = before[before.len() - 3..].iter().chain(&x[..at(0.25)]).copied().collect(); let sharp = step(&first);
+    // What lies 40 dB under the sound is not heard as a click.
+    Slurred { dip: db(least) - alone[0].min(alone[1]), burst: db(most) - alone[0].max(alone[1]), end: db(rms(&x[at(0.3)..])) - alone[1], click: if db(sharp) > alone[0].max(alone[1]) - 40.0 { sharp / steady.max(1e-9) } else { 0.0 } }
+}
+/// Limits of a slur: a deeper dip is heard as a gap, a higher burst as an accent, a sharper step as a click.
+pub const DIP: f64 = -10.0;
+pub const BURST: f64 = 6.0;
+pub const CLICK: f64 = 5.0;

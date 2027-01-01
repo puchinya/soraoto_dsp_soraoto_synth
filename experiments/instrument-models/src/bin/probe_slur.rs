@@ -1,49 +1,54 @@
-//! Slurs of the winds over their whole range, soft, in the middle and loud, in a quick line of small and wide steps: how many notes are out of tune or not periodic, how many sink by more than
-//! 10 dB on the way, and the deepest dip. Each instrument practises once, so many ways to slur are compared in one run: without an argument
-//! the one of the model, with `scan` a search that prints the best for each instrument.
-use instrument_models::{measure::{rms, slur_line}, wind::*};
-use pitch_check::judge;
+//! Every slur up to an octave of a wind instrument, soft, in the middle and loud: how many notes are out of tune or not periodic, how many
+//! sink, burst or click on the way (the limits are in `measure.rs`). Each instrument practises once, so many ways to slur are compared in one
+//! run: with the name of an instrument the way of the model, with `scan` too a search that prints the best.
+use instrument_models::{measure::*, wind::*};
+use pitch_check::{hz, judge};
 use std::sync::atomic::{AtomicUsize, Ordering};
 const R: f64 = 48000.0;
-/// Wrong notes, gaps, the deepest dip. A note that is wrong even when it is tongued is not the slur's fault (`tongued`).
-fn play(learnt: &Wind, kind: Kind, notes: &[i32], slur: Option<[f32; 3]>, velocity: f64, tongued: &[bool]) -> (usize, usize, f64) {
-    let mut w = Wind::new(kind, R); w.table = learnt.table.clone(); w.slur = slur;
-    let (mut wrong, mut gaps, mut deepest, mut was) = (0, 0, 0.0f64, 0.0);
-    for (i, n) in notes.iter().enumerate() {
-        w.note(*n, velocity, i > 0); let x: Vec<f32> = (0..17280).map(|_| w.next()).collect(); let end = rms(&x[10800..]);
-        if i > 0 {
-            if tongued[i] && judge(&x[7200..], R, *n as f64).fault.is_some() { wrong += 1; }
-            let w = (2.0 * R / pitch_check::hz(notes[i - 1].min(*n) as f64)).max(480.0) as usize;
-            let dip = 20.0 * ((0..7200).step_by(w / 2).map(|a| rms(&x[a..a + w])).fold(f64::MAX, f64::min) / end.max(was).max(1e-9)).log10();
-            if dip < -10.0 { gaps += 1; } deepest = deepest.min(dip);
-        }
-        was = end;
-    }
-    (wrong, gaps, deepest)
-}
 const SOFT_TO_LOUD: [f64; 3] = [0.3, 0.7, 0.95];
-/// Which notes are right when they are tongued, for each velocity.
-fn tongued(learnt: &Wind, kind: Kind, notes: &[i32]) -> [Vec<bool>; 3] { SOFT_TO_LOUD.map(|v| notes.iter().map(|n| {
-    let mut w = Wind::new(kind, R); w.table = learnt.table.clone(); w.note(*n, v, false);
-    let x: Vec<f32> = (0..17280).map(|_| w.next()).collect(); judge(&x[7200..], R, *n as f64).fault.is_none() }).collect()) }
-/// The same at three velocities.
-fn all(learnt: &Wind, kind: Kind, notes: &[i32], slur: Option<[f32; 3]>, right: &[Vec<bool>; 3]) -> (usize, usize, f64) { SOFT_TO_LOUD.into_iter().zip(right).map(|(v, t)| play(learnt, kind, notes, slur, v, t)).fold((0, 0, 0.0), |a, b| (a.0 + b.0, a.1 + b.1, a.2.min(b.2))) }
+/// How a slur is played: see `Wind::slur`.
+type How = [f32; 5];
+#[derive(Default, Clone)]
+struct Count { wrong: usize, dips: usize, bursts: usize, clicks: usize, worst: [f64; 3], which: Vec<String> }
+fn db(x: f64) -> f64 { 20.0 * x.max(1e-12).log10() }
+/// The level of each key when it is tongued, and whether it is right then: a note that is not is no fault of the slur.
+fn tongued(learnt: &Wind, kind: Kind, low: i32, high: i32, v: f64) -> Vec<(f64, bool)> { (low..=high).map(|n| {
+    let mut w = Wind::new(kind, R); w.table = learnt.table.clone(); w.note(n, v, false);
+    let x: Vec<f32> = (0..28800).map(|_| w.next()).collect(); (db(rms(&x[14400..])), judge(&x[14400..], R, n as f64).fault.is_none()) }).collect() }
+fn play(learnt: &Wind, kind: Kind, line: &[i32], how: How, low: i32, alone: &[Vec<(f64, bool)>; 3]) -> Count {
+    let mut c = Count::default();
+    for (v, alone) in SOFT_TO_LOUD.into_iter().zip(alone) {
+        let mut w = Wind::new(kind, R); w.table = learnt.table.clone(); w.slur = how; let mut before: Vec<f32> = vec![];
+        for (i, n) in line.iter().enumerate() {
+            w.note(*n, v, i > 0); let x: Vec<f32> = (0..28800).map(|_| w.next()).collect();
+            if i > 0 {
+                let m = line[i - 1]; let (a, b) = (alone[(m - low) as usize], alone[(*n - low) as usize]);
+                let s = slurred(&before[14400..], &x, [a.0, b.0], hz(m.min(*n) as f64), R); let p = judge(&x[14400..], R, *n as f64);
+                let wrong = b.1 && p.fault.is_some();
+                c.wrong += wrong as usize; c.dips += (s.dip < DIP) as usize; c.bursts += (s.burst > BURST) as usize; c.clicks += (s.click > CLICK) as usize;
+                c.worst = [c.worst[0].min(s.dip), c.worst[1].max(s.burst), c.worst[2].max(s.click)];
+                if !wrong && (s.burst > BURST || s.dip < DIP) { c.which.push(format!("{m}-{n} at {v} {:+.0}dB", if s.dip < DIP { s.dip } else { s.burst })); }
+                if wrong { c.which.push(format!("{m}-{n} at {v} {:+.0}c/{:.2}", p.cents, p.periodic)); }
+            }
+            before = x;
+        }
+    }
+    c
+}
 fn main() {
     let scan = std::env::args().nth(1).as_deref() == Some("scan");
     let only = std::env::args().skip(1).find(|a| a != "scan");
     for (kind, low, high) in [(Kind::Trumpet, 54, 82), (Kind::Trombone, 40, 72), (Kind::Horn, 41, 77), (Kind::Tuba, 28, 58), (Kind::Clarinet, 50, 89), (Kind::Oboe, 58, 88), (Kind::Bassoon, 34, 72), (Kind::AltoSax, 49, 80), (Kind::TenorSax, 44, 75), (Kind::Flute, 60, 93), (Kind::Piccolo, 74, 103), (Kind::Recorder, 72, 96), (Kind::Shakuhachi, 62, 86), (Kind::PanFlute, 60, 91)] {
         if only.as_ref().is_some_and(|o| *o != format!("{kind:?}")) { continue; }
-        let notes = slur_line(low, high, 30); let mut w = Wind::new(kind, R); let mut keys = notes.clone(); keys.sort(); keys.dedup(); w.learn(&keys); let right = tongued(&w, kind, &notes);
-        // Of two that are as good, the shorter overlap: a long one blurs quick lines.
-        let length = |t: &Option<[f32; 3]>| t.map_or(0.0, |t| t[0] + t[1]);
-        let mut sets = vec![w.slur];
-        if scan { sets.push(None); for stay in [0.03, 0.06, 0.12, 0.18] { for fade in [0.03, 0.06] { for attack in [1.0, 1.5] { sets.push(Some([stay, fade, attack])); } } } }
-        println!("{kind:?}: {} of {} notes are wrong when tongued", right.iter().flatten().filter(|r| !**r).count(), 3 * notes.len());
-        for (v, t) in SOFT_TO_LOUD.iter().zip(&right) { let mut k: Vec<i32> = notes.iter().zip(t).filter(|n| !n.1).map(|n| *n.0).collect(); k.sort(); k.dedup(); if !k.is_empty() { println!("    at {v}: {k:?}"); } }
+        let line = slur_line(low, high); let mut w = Wind::new(kind, R); w.learn(&(low..=high).collect::<Vec<_>>());
+        let alone = SOFT_TO_LOUD.map(|v| tongued(&w, kind, low, high, v));
+        println!("{kind:?}: {} of {} notes are wrong when tongued", alone.iter().flatten().filter(|a| !a.1).count(), 3 * alone[0].len());
+        let mut sets: Vec<How> = vec![w.slur];
+        if scan { let [lead, long, glide, turn, quiet] = w.slur; for k in [0.5, 2.0] { sets.extend([[lead * k, long, glide, turn, quiet], [lead, long * k, glide, turn, quiet], [lead, long, glide * k, turn, quiet], [lead, long, glide, turn * k, quiet], [lead, long, glide, turn, quiet * k]]); } }
         let next = AtomicUsize::new(0);
-        let mut rows: Vec<_> = std::thread::scope(|s| (0..6).map(|_| s.spawn(|| { let mut o = vec![]; while let Some(t) = sets.get(next.fetch_add(1, Ordering::Relaxed)) { o.push((all(&w, kind, &notes, *t, &right), *t)); } o })).collect::<Vec<_>>().into_iter().flat_map(|h| h.join().unwrap()).collect());
-        rows.sort_by(|a, b| (3 * a.0.0 + a.0.1).cmp(&(3 * b.0.0 + b.0.1)).then(length(&a.1).total_cmp(&length(&b.1))));
-        if let Some((n, _)) = rows.iter().find(|r| r.1.is_none()) { println!("{kind:?}: {} wrong and {} gaps, deepest {:.0} dB, by changing the tube", n.0, n.1, n.2); }
-        for ((wrong, gaps, deepest), t) in rows.iter().take(6) { println!("{kind:?}: {wrong} wrong and {gaps} gaps in {} slurs, deepest {deepest:.0} dB <- {t:?}", 3 * (notes.len() - 1)); }
+        let mut rows: Vec<_> = std::thread::scope(|s| (0..3).map(|_| s.spawn(|| { let mut o = vec![]; while let Some(t) = sets.get(next.fetch_add(1, Ordering::Relaxed)) { o.push((play(&w, kind, &line, *t, low, &alone), *t)); } o })).collect::<Vec<_>>().into_iter().flat_map(|j| j.join().unwrap()).collect());
+        let faults = |c: &Count| 3 * c.wrong + c.dips + c.bursts + c.clicks;
+        rows.sort_by_key(|r| faults(&r.0));
+        for (c, t) in rows.iter().take(5) { println!("{kind:?}: {} wrong, {} dips, {} bursts, {} clicks in {} slurs, worst {:.0} dB, {:+.0} dB, x{:.0} <- {t:?} {}", c.wrong, c.dips, c.bursts, c.clicks, 3 * (line.len() - 1), c.worst[0], c.worst[1], c.worst[2], c.which[..c.which.len().min(8)].join(", ")); }
     }
 }
