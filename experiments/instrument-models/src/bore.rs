@@ -1,0 +1,164 @@
+//! The air in a tube: from its shape to the modes that a reed, lips or a jet feel at its end.
+//!
+//! The input impedance comes from the transfer matrices of short cylinders with viscous and thermal losses. Every peak becomes one
+//! mode, a resonator with one pole pair, so that the tube can be solved in the same sample as what drives it.
+use plucked_string_core::simd::F32x4;
+use std::f64::consts::{PI, TAU};
+
+pub const C: f64 = 346.0;
+pub const RHO: f64 = 1.18;
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Cx(pub f64, pub f64);
+impl std::ops::Add for Cx { type Output = Cx; fn add(self, o: Cx) -> Cx { Cx(self.0 + o.0, self.1 + o.1) } }
+impl std::ops::Mul for Cx { type Output = Cx; fn mul(self, o: Cx) -> Cx { Cx(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0) } }
+impl std::ops::Div for Cx { type Output = Cx; fn div(self, o: Cx) -> Cx { let d = o.0 * o.0 + o.1 * o.1; Cx((self.0 * o.0 + self.1 * o.1) / d, (self.1 * o.0 - self.0 * o.1) / d) } }
+impl Cx { pub fn abs(self) -> f64 { self.0.hypot(self.1) } }
+
+/// Pieces of the tube from the player to the open end: length and radius in m.
+pub type Shape = Vec<(f64, f64)>;
+
+pub struct End {
+    /// Above this frequency the open holes or the bell let the waves out instead of sending them back.
+    pub cutoff_hz: f64,
+}
+
+/// Pressure over flow at the entrance, and flow at the far end for a pressure of one at the entrance. In units of the entrance's
+/// characteristic impedance.
+pub fn impedance(shape: &Shape, end: &End, f: f64) -> (Cx, Cx) {
+    let w = TAU * f;
+    let zc = |r: f64| RHO * C / (PI * r * r);
+    let last = shape.last().unwrap().1;
+    let x = f / end.cutoff_hz;
+    // An open end: a little mass, and sound that leaves.
+    let mass = w / C * 0.61 * last / (1.0 + x * x);
+    let mut p = Cx(zc(last) * x.powi(4) / (1.0 + x.powi(4)), zc(last) * mass);
+    let mut u = Cx(1.0, 0.0);
+    for (length, r) in shape.iter().rev() {
+        let loss = 3.0e-5 * f.sqrt() / r;
+        let g = Cx(loss * length, (w / C + loss) * length);
+        let (sh, ch) = ((g.0).sinh(), (g.0).cosh());
+        let (s, c) = g.1.sin_cos();
+        let (cosh, sinh) = (Cx(ch * c, sh * s), Cx(sh * c, ch * s));
+        let z = zc(*r);
+        (p, u) = (cosh * p + sinh * Cx(z, 0.0) * u, sinh * Cx(1.0 / z, 0.0) * p + cosh * u);
+    }
+    let z0 = zc(shape[0].1);
+    (p / u * Cx(1.0 / z0, 0.0), Cx(z0, 0.0) / p)
+}
+
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Mode { pub hz: f64, pub q: f64, pub peak: f64, pub out: f64 }
+
+/// The peaks of the impedance (or of its inverse, for a tube that is open at the player's end too).
+pub fn modes(shape: &Shape, end: &End, open: bool, top: f64, count: usize) -> Vec<Mode> {
+    let value = |f: f64| { let z = impedance(shape, end, f).0; if open { Cx(1.0, 0.0) / z } else { z } };
+    let length: f64 = shape.iter().map(|s| s.0).sum();
+    let step = (C / length / 80.0).clamp(1.0, 12.0);
+    let mut out = vec![];
+    let (mut a, mut b) = (value(step).abs(), value(2.0 * step).abs());
+    let mut f = 3.0 * step;
+    while f < top && out.len() < count {
+        let c = value(f).abs();
+        if b > a && b >= c {
+            // Golden section, then the width from the slope of the phase.
+            let (mut lo, mut hi) = (f - 2.0 * step, f);
+            for _ in 0..28 { let (m, n) = (lo + 0.382 * (hi - lo), lo + 0.618 * (hi - lo)); if value(m).abs() > value(n).abs() { hi = n } else { lo = m } }
+            let hz = 0.5 * (lo + hi);
+            let peak = value(hz);
+            let d = hz * 1e-3;
+            let phase = |v: Cx| v.1.atan2(v.0);
+            let slope = (phase(value(hz - d)) - phase(value(hz + d))) / (2.0 * d);
+            let flow = impedance(shape, end, hz).1;
+            // The sign of the far end against this one.
+            let sign = if out.len() % 2 == 0 { 1.0 } else { -1.0 };
+            out.push(Mode { hz, q: (0.5 * hz * slope).clamp(1.5, 400.0), peak: peak.0.max(0.0), out: sign * flow.abs() });
+        }
+        (a, b) = (b, c);
+        f += step;
+    }
+    out
+}
+
+pub const LANES: usize = 6;
+
+/// Up to 24 modes. `coming` is their sum without a new flow, `at_once` what one unit of flow adds in the same sample.
+#[derive(Clone)]
+pub struct Air {
+    gain: [[f32; 4]; LANES], a1: [[f32; 4]; LANES], a2: [[f32; 4]; LANES], out: [[f32; 4]; LANES],
+    y1: [[f32; 4]; LANES], ahead: [[f32; 4]; LANES], step: [[[f32; 4]; LANES]; 4], left: u32,
+    pub coming: f32, pub at_once: f32, drive: f32,
+}
+
+impl Air {
+    pub fn new() -> Self {
+        let z = [[0.0; 4]; LANES];
+        Self { gain: z, a1: z, a2: z, out: z, y1: z, ahead: z, step: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0 }
+    }
+    pub fn hush(&mut self) { let z = [[0.0; 4]; LANES]; (self.y1, self.ahead, self.coming, self.drive) = (z, z, 0.0, 0.0); }
+    /// Keeps only what sounds in mode `from` and lets mode `to` go on with it.
+    pub fn carry(&mut self, from: usize, to: usize) {
+        for s in [&mut self.y1, &mut self.ahead] { let x = s[from / 4][from % 4]; *s = [[0.0; 4]; LANES]; s[to / 4][to % 4] = x; }
+        self.coming = self.ahead.as_flattened().iter().sum();
+    }
+    /// Moves to these modes within `samples`; `ratio` shifts all of them.
+    pub fn tune(&mut self, modes: &[Mode], ratio: f64, rate: f64, samples: u32) {
+        let mut to = [[[0.0f32; 4]; LANES]; 4];
+        for i in 0..4 * LANES {
+            let (l, k) = (i / 4, i % 4);
+            let m = modes.get(i).copied().unwrap_or_default();
+            let hz = m.hz * ratio;
+            if m.hz <= 0.0 || hz > 0.45 * rate { continue; }
+            let x = 0.5 * PI * hz / (m.q * rate);
+            let r = (1.0 - x) / (1.0 + x);
+            to[0][l][k] = (0.5 * (1.0 - r * r) * m.peak) as f32;
+            to[1][l][k] = (2.0 * r * (TAU * hz / rate).cos()) as f32;
+            to[2][l][k] = (-r * r) as f32;
+            to[3][l][k] = m.out as f32;
+        }
+        if samples == 0 {
+            (self.gain, self.a1, self.a2, self.out) = (to[0], to[1], to[2], to[3]);
+            self.left = 0;
+        } else {
+            for (n, now) in [&self.gain, &self.a1, &self.a2, &self.out].into_iter().enumerate() {
+                for l in 0..LANES { for k in 0..4 { self.step[n][l][k] = (to[n][l][k] - now[l][k]) / samples as f32; } }
+            }
+            self.left = samples;
+        }
+        self.at_once = self.gain.as_flattened().iter().sum();
+    }
+    /// Takes the flow that was found with `coming` and `at_once`; returns the pressure here and what leaves at the far end.
+    #[inline(always)]
+    pub fn process(&mut self, flow: f32) -> (f32, f32) {
+        if self.left > 0 {
+            self.left -= 1;
+            for l in 0..LANES { for k in 0..4 {
+                self.gain[l][k] += self.step[0][l][k]; self.a1[l][k] += self.step[1][l][k];
+                self.a2[l][k] += self.step[2][l][k]; self.out[l][k] += self.step[3][l][k];
+            } }
+            self.at_once = self.gain.as_flattened().iter().sum();
+        }
+        let (now, before) = (F32x4::splat(flow), F32x4::splat(self.drive));
+        let zero = F32x4::splat(0.0);
+        let (mut coming, mut here, mut out) = (zero, zero, zero);
+        for l in 0..LANES {
+            let g = F32x4::load(&self.gain[l]);
+            let y = F32x4::load(&self.ahead[l]).add_mul(g, now).sanitize();
+            let ahead = F32x4::load(&self.a1[l]) * y + F32x4::load(&self.a2[l]) * F32x4::load(&self.y1[l]) - g * before;
+            here = here + y;
+            out = out.add_mul(F32x4::load(&self.out[l]), y);
+            coming = coming + ahead;
+            self.y1[l] = y.to_array();
+            self.ahead[l] = ahead.to_array();
+        }
+        self.coming = coming.sum();
+        self.drive = flow;
+        (here.sum(), out.sum())
+    }
+}
+
+/// A cone in short steps.
+pub fn cone(shape: &mut Shape, length: f64, from: f64, to: f64) {
+    let n = ((length / 0.01).ceil() as usize).max(1);
+    for i in 0..n { let t = (i as f64 + 0.5) / n as f64; shape.push((length / n as f64, from + (to - from) * t)); }
+}

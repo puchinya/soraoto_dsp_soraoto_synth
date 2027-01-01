@@ -1,0 +1,26 @@
+[package]
+name = "instrument-models"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Not a member of the product workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+plucked-string-core = { path = "../../crates/plucked-string-core" }
+
+# The sounds that are in the plugin today, for the comparison.
+[dev-dependencies]
+soraoto-synth = { path = "../../crates/soraoto-synth" }
+soraoto-plugin-sdk = { git = "https://github.com/puchinya/soraoto_dsl", rev = "d933511f993407df9a198da33a48739278966791", features = ["testing"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

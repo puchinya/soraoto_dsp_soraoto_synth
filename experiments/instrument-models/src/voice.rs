@@ -1,0 +1,94 @@
+//! Four singers side by side: vocal folds that open and close, and the tube from there to the lips in short pieces of their own width.
+//! The air through the folds is solved with the pressure that the tube sends back, so vowels and voice act on each other.
+use crate::violin::Half; use plucked_string_core::{math::Rng, simd::F32x4 as V}; use std::f32::consts::{PI, TAU};
+/// Widths in cm2 from the folds to the lips, close to what magnetic resonance images of a singer show for a, o, u, i, e.
+const SHAPES: [[f32; 16]; 5] = [
+    [0.40, 0.25, 0.32, 1.00, 0.65, 0.27, 0.29, 0.42, 1.10, 2.10, 2.85, 4.10, 6.10, 6.00, 4.40, 4.80],
+    [0.35, 0.30, 0.45, 1.20, 1.00, 0.60, 0.50, 0.70, 1.20, 2.60, 4.20, 5.60, 6.20, 4.80, 2.40, 1.70],
+    [0.40, 0.35, 0.60, 2.60, 2.60, 4.20, 5.30, 4.30, 3.40, 2.90, 1.60, 0.60, 0.65, 2.30, 3.60, 0.60],
+    [0.33, 0.35, 0.80, 2.80, 4.20, 5.20, 5.40, 4.60, 3.20, 1.60, 0.70, 0.28, 0.20, 0.25, 0.90, 1.60],
+    [0.35, 0.30, 0.60, 2.00, 2.60, 2.90, 3.00, 2.60, 2.10, 1.60, 1.30, 1.40, 1.80, 2.30, 2.80, 3.00],
+];
+const MOST: usize = 52;
+pub struct Singers { rate: f32, n: usize, right: [V; MOST], left: [V; MOST], k: [V; MOST], k_to: [V; MOST], area0: V, lip: V, lip_out: V, last: [V; 2], phase: [f32; 4], tune: [f32; 4], wander: [f32; 4], hz: f32, hz_to: f32, on: bool, breath: f32, loud: f32, t: f32, rng: [Rng; 4], half: Half, vowel: f32, clock: u32, pub vibrato: f32, count: usize, pan: [V; 2], noise: V, noise2: V, nose: [V; 2], pub breathy: f32, size: [f32; 4], flow: V }
+impl Singers {
+    pub fn new(out_rate: f32, high: bool, count: usize) -> Self {
+        let z = V::splat(0.0); let rate = 2.0 * out_rate;
+        // A tube of 14.6 cm or 17.4 cm, one sample for each piece.
+        let n = ((if high { 0.146 } else { 0.174 }) / 352.0 * rate) as usize;
+        let mut r = Rng::new(0x51_9e5);
+        let pan = [0.75, -0.7, 0.3, -0.3]; let g = 0.5 / (count as f32).sqrt();
+        let side = |s: f32| V::new([0, 1, 2, 3].map(|i| if i < count { g * (1.0 + if count > 1 { s * pan[i] } else { 0.0 }) } else { 0.0 }));
+        Self { rate, n: n.min(MOST), right: [z; MOST], left: [z; MOST], k: [z; MOST], k_to: [z; MOST], area0: V::splat(0.4), lip: z, lip_out: z, last: [z; 2], phase: [0.0, 0.31, 0.62, 0.83], tune: [0, 1, 2, 3].map(|i| if count > 1 { [4.0, -6.0, 9.0, -10.0][i] } else { 0.0 }), wander: [0.0; 4], hz: 0.0, hz_to: 220.0, on: false, breath: 0.0, loud: 0.5, t: 0.0, rng: [1, 2, 3, 4].map(|i| Rng::new(0x77 * i)), half: Half::new(), vowel: 0.0, clock: 0, vibrato: 0.5, count, pan: [side(1.0), side(-1.0)], noise: z, noise2: z, nose: [z; 2], breathy: 0.15, size: [0; 4].map(|_| if count > 1 { 0.12 * r.next_bipolar() } else { 0.0 }), flow: z }
+    }
+    /// `vowel`: 0 a, 1 o, 2 u, 3 i, 4 e, and between them.
+    pub fn note(&mut self, midi: f32, vel: f32, vowel: f32, legato: bool) {
+        self.hz_to = 440.0 * ((midi - 69.0) / 12.0).exp2(); if !legato || self.hz == 0.0 { self.hz = self.hz_to * 0.985; self.t = 0.0; }
+        self.loud = vel; self.vowel = vowel; self.on = true; self.shape(vowel, self.clock == 0);
+    }
+    pub fn off(&mut self) { self.on = false; }
+    fn shape(&mut self, vowel: f32, now: bool) {
+        let v = vowel.clamp(0.0, 4.0); let a = (v as usize).min(3); let t = v - a as f32;
+        let area = |x: f32, l: usize| { let i = (x * 15.0).min(14.99); let (j, f) = (i as usize, i.fract()); let at = |j: usize| SHAPES[a][j].ln() * (1.0 - t) + SHAPES[a + 1][j].ln() * t;
+            let mut s = at(j) + (at(j + 1) - at(j)) * f; s += self.size[l] * (x * 7.0 + l as f32 * 2.0).sin();
+            // High notes with an open mouth: the first resonance follows the voice up.
+            let open = ((self.hz_to - 380.0) / 500.0).clamp(0.0, 1.0); if x > 0.55 { s += open * 1.3 * (x - 0.55) / 0.45; }
+            s.exp() };
+        self.area0 = V::new(std::array::from_fn(|l| area(0.0, l)));
+        for i in 0..self.n - 1 { let k: [f32; 4] = std::array::from_fn(|l| { let (p, q) = (area(i as f32 / (self.n - 1) as f32, l), area((i + 1) as f32 / (self.n - 1) as f32, l)); (p - q) / (p + q) }); self.k_to[i] = V::new(k); if now { self.k[i] = V::new(k); } }
+    }
+    fn step(&mut self) -> [f32; 2] {
+        let dt = 1.0 / self.rate; self.t += dt;
+        if self.clock % 32 == 0 { for i in 0..self.n { self.k[i] = self.k[i] + (self.k_to[i] - self.k[i]) * V::splat(0.012); } self.hz += (self.hz_to - self.hz) * 0.018;
+            for l in 0..4 { self.wander[l] += (self.rng[l].next_bipolar() - self.wander[l]) * 0.004; } }
+        self.clock = self.clock.wrapping_add(1).max(1);
+        let goal = if self.on { 0.35 + 0.9 * self.loud } else { 0.0 };
+        self.breath += (goal - self.breath) * dt / if self.on { 0.045 } else { 0.06 };
+        // The folds: open for a part of the period, longer in a soft voice, and shut faster than they open.
+        let quotient = 0.72 - 0.26 * self.loud;
+        let mut area = [0.0f32; 4]; let deep = self.vibrato * ((self.t - 0.35) / 0.6).clamp(0.0, 1.0);
+        for l in 0..self.count {
+            let sway = deep * 45.0 * (TAU * ((5.3 + 0.23 * l as f32) * self.t + 0.21 * l as f32)).sin();
+            let cents = sway + self.tune[l] + 160.0 * self.wander[l];
+            self.phase[l] += self.hz * (1.0 + cents * 5.78e-4) * dt; if self.phase[l] >= 1.0 { self.phase[l] -= 1.0; }
+            let x = self.phase[l] / quotient; let peak = 0.62;
+            area[l] = if x < peak { 0.5 - 0.5 * (PI * x / peak).cos() } else if x < 1.0 { (0.5 * PI * (x - peak) / (1.0 - peak)).cos() } else { 0.0 };
+        }
+        let white = V::new(std::array::from_fn(|l| if l < self.count { self.rng[l].next_bipolar() } else { 0.0 }));
+        let leak = 0.012 + 0.09 * self.breathy;
+        // In cm2 and units of the pressure of a strong breath.
+        let open = V::new(area) * V::splat(0.11 + 0.05 * self.loud) + V::splat(leak * 0.12);
+        let one = V::splat(1.0); let back = self.left[0] * V::splat(0.985);
+        // p = 2 back + z u, u = open * c * sqrt(breath - p)
+        let z = V::splat(0.62) / self.area0; let b = z * open * V::splat(9.0); let e = V::splat(self.breath) - back * V::splat(2.0);
+        let s = (V::new((b * b + e.abs() * V::splat(4.0)).to_array().map(|x| x.sqrt())) - b) * V::splat(0.5);
+        let flow = open * V::splat(9.0) * s * V::new(e.to_array().map(|x| x.signum()));
+        // The folds do not close all at once along their length: a soft voice is rounder.
+        self.flow = self.flow + (flow - self.flow) * V::splat(1.0 - (-TAU * (700.0 + 1500.0 * self.loud) * dt).exp()); let flow = self.flow;
+        // Where the air is fast it hisses, most while the folds are open.
+        self.noise = self.noise + (white - self.noise) * V::splat(0.45); self.noise2 = self.noise2 + (self.noise - self.noise2) * V::splat(0.08);
+        let hiss = (self.noise - self.noise2) * (flow + V::splat(0.02 * self.breath)) * V::splat(0.0004 + 0.02 * self.breathy);
+        let first = back + z * (flow + hiss);
+        // The tube: every joint sends a part back.
+        let n = self.n; let keep = V::splat(0.9985);
+        let mut carry = first; 
+        let at_lips = self.right[n - 1];
+        for i in 0..n - 1 { let (r, l) = (self.right[i], self.left[i + 1]); let w = self.k[i] * (r + l * V::splat(-1.0)); self.right[i] = carry; carry = (r + w) * keep; self.left[i] = (l + w) * keep; }
+        self.right[n - 1] = carry;
+        // The lips let high sound out and send the rest back upside down.
+        self.lip = self.lip + (at_lips - self.lip) * V::splat(0.40); let echo = self.lip * V::splat(-0.965); self.left[n - 1] = echo;
+        let out = at_lips + echo; let sound = out - self.last[0] * V::splat(0.985); self.last[0] = out;
+        // Warmth that the chest and the throat add.
+        self.nose[0] = self.nose[0] + (flow - self.nose[0]) * V::splat(TAU * 260.0 * dt); self.nose[1] = self.nose[1] + (self.nose[0] - self.nose[1]) * V::splat(TAU * 60.0 * dt);
+        let sound = sound * V::splat(1.6) + (self.nose[0] - self.nose[1]) * V::splat(0.012); let _ = one;
+        let g = 25.0 * (0.4 + 0.6 * self.loud); [(sound * self.pan[0]).sum() * g, (sound * self.pan[1]).sum() * g]
+    }
+    pub fn next(&mut self) -> [f32; 2] { let (a, b) = (self.step(), self.step()); self.half.next(a, b) }
+    /// Peaks of the tube alone, for a check of the vowel.
+    pub fn formants(&mut self, vowel: f32) -> Vec<i32> {
+        self.shape(vowel, true); let z = V::splat(0.0); (self.right, self.left) = ([z; MOST], [z; MOST]); self.lip = z; self.last = [z; 2]; let n = self.n; let mut x = vec![]; let keep = V::splat(0.9985);
+        for i in 0..9600 { let first = self.left[0] * V::splat(0.985) + V::splat(if i == 0 { 1.0 } else { 0.0 }); let at = self.right[n - 1]; let mut c = first; for i in 0..n - 1 { let (r, l) = (self.right[i], self.left[i + 1]); let w = self.k[i] * (r - l); self.right[i] = c; c = (r + w) * keep; self.left[i] = (l + w) * keep; } self.right[n - 1] = c; self.lip = self.lip + (at - self.lip) * V::splat(0.40); self.left[n - 1] = self.lip * V::splat(-0.965); x.push((at + self.left[n - 1]).to_array()[0]); }
+        let mag: Vec<f32> = (0..400).map(|k| { let f = k as f32 * 12.5; let (mut a, mut b) = (0.0, 0.0); for (i, v) in x.iter().enumerate() { let w = TAU * f * i as f32 / self.rate; a += v * w.cos(); b += v * w.sin(); } a.hypot(b) }).collect();
+        (1..399).filter(|i| mag[*i] > mag[i - 1] && mag[*i] >= mag[i + 1]).map(|i| (i as f32 * 12.5) as i32).collect()
+    }
+}

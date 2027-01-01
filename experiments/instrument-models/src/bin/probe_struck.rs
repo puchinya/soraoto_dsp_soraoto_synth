@@ -1,0 +1,5 @@
+use instrument_models::{bars::*, free::Reeds, measure::cell};
+fn main() { use Kind::*;
+    for (k, ns) in [(Marimba, [45., 60., 76.]), (Xylophone, [65., 77., 96.]), (Vibraphone, [53., 65., 84.]), (Glockenspiel, [79., 91., 103.]), (Celesta, [60., 79., 96.]), (MusicBox, [65., 77., 89.]), (Kalimba, [55., 67., 79.]), (ElectricPiano, [36., 60., 84.])] { for n in ns { print!("{:>13} {n:3} ", format!("{k:?}")); for v in [0.2, 0.6, 1.0] { let mut b = Bar::new(k, 48000.0); b.note(n, v); let x: Vec<f32> = (0..48000).map(|_| b.next()).collect(); let p = x.iter().fold(0.0f32, |a, b| a.max(b.abs())); let s = instrument_models::measure::bright(&x[..4800], 48000.0); print!("{} peak {p:.3} att {s:5.0}Hz |", cell(n as f64, &x, 48000.0)); } println!(); } }
+    for n in [48., 60., 72., 84.] { print!("reeds {n} "); for v in [0.2, 0.6, 1.0] { let mut b = Reeds::new(48000.0, false); b.note(n, v, [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]); let x: Vec<f32> = (0..48000).map(|_| b.next()).collect(); print!("{}", cell(n as f64, &x, 48000.0)); } println!(); }
+}

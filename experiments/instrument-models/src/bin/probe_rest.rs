@@ -1,0 +1,6 @@
+use instrument_models::{measure::*, plucked::*, voice::Singers};
+fn main() { use Kind::*;
+    for (k, ns) in [(Harp, [36., 60., 84.]), (Harpsichord, [41., 60., 84.]), (Koto, [50., 62., 81.]), (Shamisen, [50., 62., 74.]), (Sitar, [49., 61., 73.]), (Clavinet, [41., 60., 80.]), (Pizzicato, [55., 67., 84.])] { for n in ns { print!("{:>11} {n:3} ", format!("{k:?}")); for v in [0.2, 0.6, 1.0] { let mut b = Plucked::new(k, 48000.0); b.note(1, n, v); let x: Vec<f32> = (0..48000).map(|_| b.next()[0]).collect(); let p = x.iter().fold(0.0f32, |a, b| a.max(b.abs())); print!("{} pk {p:.2} att {:5.0} |", cell(n as f64, &x, 48000.0), bright(&x[..4800], 48000.0)); } println!(); } }
+    for (high, ns) in [(false, [45., 52., 60.]), (true, [60., 69., 79.])] { let mut s = Singers::new(48000.0, high, 1); for v in 0..5 { println!("high {high} {} {:?}", "aouie".chars().nth(v).unwrap(), &s.formants(v as f32)); }
+        for n in ns { for vow in [0.0, 2.0] { print!("voice {n} {vow} "); for v in [0.2, 0.6, 1.0] { let mut s = Singers::new(48000.0, high, 1); s.vibrato = 0.0; s.note(n, v, vow, false); let x: Vec<f32> = (0..48000).map(|_| s.next()[0]).collect(); print!("{}", cell(n as f64, &x, 48000.0)); } println!(); } } }
+}
