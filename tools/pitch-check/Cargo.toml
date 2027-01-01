@@ -1,0 +1,9 @@
+[package]
+name = "pitch-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libm = "0.2"
+serde_json = "1"

@@ -1,0 +1,5 @@
+//! Level of each partial of a sung note and of what lies between them, in dB.
+use instrument_models::voice::Singers;
+fn main() { for (n, vow, breathy) in [(69.0f32, 0.0, 0.15), (69.0, 0.0, 0.0), (79.0, 0.0, 0.0), (79.0, 2.0, 0.15), (52.0, 0.0, 0.15)] { let mut s = Singers::new(48000.0, n > 55.0, 1); s.vibrato = 0.0; s.breathy = breathy; s.note(n, 0.6, vow, false); let x: Vec<f32> = (0..60000).map(|_| s.next()[0]).collect(); let x = &x[30000..46384];
+    let at = |f: f32| { let (mut a, mut b) = (0.0f64, 0.0f64); for (i, v) in x.iter().enumerate() { let w = 6.283185307 * (f as f64) * i as f64 / 48000.0; let h = 0.5 - 0.5 * (6.283185307 * i as f64 / 16384.0).cos(); a += *v as f64 * h * w.cos(); b += *v as f64 * h * w.sin(); } 20.0 * (a.hypot(b) / 4096.0).max(1e-9).log10() };
+    let f = 440.0 * ((n - 69.0) / 12.0).exp2() * (-3.0f32 / 1200.0).exp2(); print!("{n} {vow} {breathy}: "); for k in 1..=10 { let near = (-6..=6).map(|d| at(f * k as f32 + d as f32 * 2.0)).fold(-200.0, f64::max); print!("{near:.0}/{:.0} ", at(f * (k as f32 + 0.5))); } println!(); } }
