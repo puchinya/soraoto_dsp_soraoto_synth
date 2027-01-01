@@ -373,14 +373,15 @@ impl Wind {
         if !slur { if !sounds { self.begins = true; self.loud_now = self.loud; } self.f_now = self.f as f32; (self.lips_now, self.flow_now, self.crest_now, self.long_now) = (self.lips, self.flow, self.crest, self.long); }
         self.on = true;
     }
-    pub fn off(&mut self) { self.on = false; self.next_note = None; }
+    /// A note let go before the tongue has made way for it still begins, and ends at once.
+    pub fn off(&mut self) { self.on = false; }
     /// The tongue leaves the reed.
     fn attack(&mut self) { self.age = 0; self.tongue = 1.0; self.breath *= 0.25; self.gate = 0.0; }
 
     #[inline]
     fn step(&mut self) -> f32 {
         let dt = 1.0 / self.rate as f32;
-        if self.closing > 0 { self.closing -= 1; self.gate = (self.gate - dt / TONGUE).max(0.0); if self.closing == 0 { if let Some((midi, velocity)) = self.next_note.take() { self.start(midi, velocity, false); } } } else { self.gate = (self.gate + dt / 0.006).min(1.0); }
+        if self.closing > 0 { self.closing -= 1; self.gate = (self.gate - dt / TONGUE).max(0.0); if self.closing == 0 { if let Some((midi, velocity)) = self.next_note.take() { let held = self.on; self.start(midi, velocity, false); self.on = held; } } } else { self.gate = (self.gate + dt / 0.006).min(1.0); }
         let p = &self.plan;
         self.age = self.age.saturating_add(1);
         let t = self.age as f32 * dt;

@@ -96,6 +96,16 @@ fn bright(name: &str, low: i32, high: i32) -> Vec<String> {
     let mut bad: Vec<String> = all.iter().flat_map(|(k, x)| (1..x.len()).filter(|i| x[*i] < x[i - 1] - DARKER).map(move |i| format!("{k} {:+.1}dB from {} to {}", x[i] - x[i - 1], loud[i - 1], loud[i]))).collect();
     if mean < BRIGHTER { bad.push(format!("only {mean:+.1}dB from soft to loud")); } bad
 }
+/// A key let go 1 ms after it was struck, while the note before still sounds: no click in the next 30 ms.
+fn touched(name: &str, low: i32, high: i32) -> Vec<String> {
+    let keys: Vec<i32> = (0..5).map(|i| low + (high - low) * i / 4).collect(); let note = |midi, vel| Note { at: 0.0, long: 0.5, midi, vel, stroke: Stroke::Detache };
+    side_by_side(&[0.3, 0.7, 0.95], |vel| { let mut bad = vec![]; let (_, mut player) = make(name, Some(&keys.iter().map(|k| note(*k, vel)).collect()), R); let mut id = 0;
+        let steady: Vec<f64> = keys.iter().map(|k| { id += 1; player.on(id, &note(*k, vel)); let x = part(&mut *player, 0.5, R); player.off(id); part(&mut *player, 0.5, R); step(&x[14400..]) }).collect();
+        for (i, a) in keys.iter().enumerate() { for (j, b) in keys.iter().enumerate() { id += 2;
+            player.on(id, &note(*a, vel)); let before = part(&mut *player, 0.5, R); player.off(id); player.on(id + 1, &note(*b, vel)); let mut x = part(&mut *player, 0.001, R); player.off(id + 1); x.extend(part(&mut *player, 0.03, R)); part(&mut *player, 0.5, R);
+            let sharp = step(&[&before[before.len() - 3..], &x].concat()) / steady[i].max(steady[j]); if sharp > CLICK { bad.push(format!("{a}-{b} at {vel} x{sharp:.0}")); } } }
+        bad })
+}
 /// Notes tongued or bowed anew while the one before still sounds or has just ended: no click in the first 30 ms.
 fn repeated(name: &str, low: i32, high: i32) -> Vec<String> {
     let keys: Vec<i32> = (0..5).map(|i| low + (high - low) * i / 4).collect(); let jobs: Vec<(f64, f64)> = [0.3, 0.7, 0.95].into_iter().flat_map(|v| [0.0, 0.02, 0.05].map(|gap| (v, gap))).collect();
@@ -147,6 +157,7 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     if slurred_ones { out.push(("slurs", slurs(name, low, high, |k, v| alone.iter().filter(|a| a.0 == k).min_by(|a, b| (a.1 - v).abs().total_cmp(&(b.1 - v).abs())).unwrap().2)));
         if matches!(name, "trumpet" | "trombone" | "french_horn" | "tuba") { out.push(("loud is brighter than soft", bright(name, low, high))); }
         out.push(("begins anew without a click", repeated(name, low, high)));
+        out.push(("a key only touched does not click", touched(name, low, high)));
         out.push(("slurs let go at once", slurs_released(name, low, high))); }
     // The tube of a voice must be as long at every rate, or the vowel is another.
     if ["vocal_ah", "choir_aah"].contains(&name) { let f = |r: f32| Singers::new(r, true, 1).formants(0.0); let at = f(48000.0);
