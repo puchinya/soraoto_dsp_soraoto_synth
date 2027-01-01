@@ -42,51 +42,51 @@
 
 | 音色 | 一括検査 | ノイズ | 単音の音程 | 曲中の音程 | スラーの音程 | 落ち込み | 跳ね上がり | クリック | 弾き直し | 離鍵のクリック | 音量の粒 | 強弱 | 離鍵後 | 負荷 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| バイオリン（`violin`） | FAIL | PASS | PASS | PASS | FAIL 14 | FAIL 1 | FAIL 1 | PASS | PASS | PASS | PASS | PASS | PASS | 0.27 |
-| ビオラ（`viola`） | FAIL | PASS | PASS | PASS | FAIL 1 | PASS | FAIL 13 | PASS | PASS | PASS | PASS | PASS | PASS | 0.26 |
-| チェロ（`cello`） | FAIL | PASS（例外） | PASS | PASS | FAIL 32 | PASS | FAIL 23 | PASS | PASS | PASS | PASS | PASS | PASS | 0.26 |
-| コントラバス（`contrabass`） | FAIL | PASS（例外） | FAIL 2 | FAIL 1 | FAIL 153 | PASS | FAIL 32 | PASS | PASS | PASS | PASS | PASS | PASS | 0.26 |
-| 合奏（`strings_wide`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.89 |
-| トレモロ（`tremolo_strings`） | FAIL | PASS | FAIL 75 | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.90 |
-| クラリネット（`clarinet`） | FAIL | PASS（例外） | PASS | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.49 |
-| オーボエ（`oboe`） | FAIL | FAIL | FAIL 1 | PASS | FAIL 57 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.55 |
-| ファゴット（`bassoon`） | FAIL | PASS（例外） | FAIL 2 | PASS | FAIL 1 | FAIL 2 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.59 |
-| アルトサックス（`alto_sax`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.57 |
-| テナーサックス（`tenor_sax`） | FAIL | PASS（例外） | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.56 |
-| フルート（`concert_flute`） | FAIL | PASS | PASS | PASS | PASS | FAIL 11 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.33 |
-| ピッコロ（`piccolo`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.32 |
-| リコーダー（`recorder`） | FAIL | PASS | PASS | PASS | FAIL 1 | FAIL 70 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.32 |
-| 尺八（`shakuhachi`） | FAIL | PASS | PASS | PASS | PASS | FAIL 24 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.32 |
-| パンフルート（`pan_flute`） | FAIL | PASS | PASS | PASS | PASS | PASS | PASS | FAIL 5 | PASS | PASS | PASS | PASS | PASS | 0.32 |
-| トランペット（`trumpet`） | FAIL | PASS | PASS | PASS | PASS | FAIL 1 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.32 |
-| トロンボーン（`trombone`） | FAIL | PASS | PASS | PASS | PASS | PASS | FAIL 2 | PASS | PASS | PASS | PASS | PASS | PASS | 0.31 |
-| ホルン（`french_horn`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.30 |
-| チューバ（`tuba`） | FAIL | PASS（例外） | PASS | FAIL 1 | PASS | FAIL 5 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.30 |
-| ブラス合奏（`brass_pop`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.90 |
-| オルガン（`church_organ`） | FAIL | FAIL | PASS | — | — | — | — | — | — | PASS | PASS | — | PASS | 0.92 |
-| アコーディオン（`accordion`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.45 |
-| ハーモニカ（`harmonica`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.59 |
-| ハープ（`harp_glass`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.21 |
-| チェンバロ（`harpsichord`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | — | PASS | 0.34 |
+| バイオリン（`violin`） | FAIL | PASS | PASS | PASS | FAIL 14 | FAIL 1 | FAIL 1 | PASS | PASS | PASS | PASS | PASS | PASS | 0.24 |
+| ビオラ（`viola`） | FAIL | PASS | PASS | PASS | FAIL 1 | PASS | FAIL 13 | PASS | PASS | PASS | PASS | PASS | PASS | 0.23 |
+| チェロ（`cello`） | FAIL | PASS（例外） | PASS | PASS | FAIL 32 | PASS | FAIL 23 | PASS | PASS | PASS | PASS | PASS | PASS | 0.22 |
+| コントラバス（`contrabass`） | FAIL | PASS（例外） | FAIL 2 | FAIL 1 | FAIL 153 | PASS | FAIL 32 | PASS | PASS | PASS | PASS | PASS | PASS | 0.22 |
+| 合奏（`strings_wide`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.73 |
+| トレモロ（`tremolo_strings`） | FAIL | PASS | FAIL 75 | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.75 |
+| クラリネット（`clarinet`） | FAIL | PASS（例外） | PASS | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.43 |
+| オーボエ（`oboe`） | FAIL | FAIL | FAIL 1 | PASS | FAIL 57 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.49 |
+| ファゴット（`bassoon`） | FAIL | PASS（例外） | FAIL 2 | PASS | FAIL 1 | FAIL 2 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.51 |
+| アルトサックス（`alto_sax`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.50 |
+| テナーサックス（`tenor_sax`） | FAIL | PASS（例外） | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.49 |
+| フルート（`concert_flute`） | FAIL | PASS | PASS | PASS | PASS | FAIL 11 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.28 |
+| ピッコロ（`piccolo`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.27 |
+| リコーダー（`recorder`） | FAIL | PASS | PASS | PASS | FAIL 1 | FAIL 70 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.27 |
+| 尺八（`shakuhachi`） | FAIL | PASS | PASS | PASS | PASS | FAIL 24 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.27 |
+| パンフルート（`pan_flute`） | FAIL | PASS | PASS | PASS | PASS | PASS | PASS | FAIL 5 | PASS | PASS | PASS | PASS | PASS | 0.27 |
+| トランペット（`trumpet`） | FAIL | PASS | PASS | PASS | PASS | FAIL 1 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.28 |
+| トロンボーン（`trombone`） | FAIL | PASS | PASS | PASS | PASS | PASS | FAIL 2 | PASS | PASS | PASS | PASS | PASS | PASS | 0.27 |
+| ホルン（`french_horn`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.26 |
+| チューバ（`tuba`） | FAIL | PASS（例外） | PASS | FAIL 1 | PASS | FAIL 5 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.26 |
+| ブラス合奏（`brass_pop`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.78 |
+| オルガン（`church_organ`） | FAIL | FAIL | PASS | — | — | — | — | — | — | PASS | PASS | — | PASS | 0.76 |
+| アコーディオン（`accordion`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.38 |
+| ハーモニカ（`harmonica`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.51 |
+| ハープ（`harp_glass`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.20 |
+| チェンバロ（`harpsichord`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | — | PASS | 0.33 |
 | 琴（`koto`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.20 |
 | 三味線（`shamisen`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.20 |
-| シタール（`sitar`） | FAIL | FAIL | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
-| クラビネット（`clavinet`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.28 |
-| ピチカート（`pizzicato_strings`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.47 |
-| エレピ（`ep_keys`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.21 |
-| チェレスタ（`celesta`） | PASS | PASS（例外） | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.24 |
-| カリンバ（`kalimba`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.24 |
-| オルゴール（`music_box`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.24 |
-| マリンバ（`marimba`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.25 |
-| シロフォン（`xylophone`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.17 |
-| ビブラフォン（`vibraphone`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.28 |
-| グロッケンシュピール（`glockenspiel`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.24 |
-| 独唱（`vocal_ah`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.35 |
-| 合唱（`choir_aah`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.52 |
+| シタール（`sitar`） | FAIL | FAIL | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.21 |
+| クラビネット（`clavinet`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.27 |
+| ピチカート（`pizzicato_strings`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.49 |
+| エレピ（`ep_keys`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.18 |
+| チェレスタ（`celesta`） | PASS | PASS（例外） | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.22 |
+| カリンバ（`kalimba`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
+| オルゴール（`music_box`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
+| マリンバ（`marimba`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
+| シロフォン（`xylophone`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.18 |
+| ビブラフォン（`vibraphone`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.25 |
+| グロッケンシュピール（`glockenspiel`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
+| 独唱（`vocal_ah`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.31 |
+| 合唱（`choir_aah`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.46 |
 
 - スラーは、音域内の全部の組み合わせを、3つの強さと2つの始め方で弾いた。1本のスラーが2つの項目で不合格になることがある。
 - トレモロの単音の音程は、奏者4人を1人ずつ、3半音おきに3つの強さで弾いた228音のうちの75音である。
-- 負荷は製品のモジュールで測った。測り方は[音の検査の設計](sound-checks-design.md)にある。
+- 負荷は製品の音源と同じ計算を、試作用のモジュールで測った。比べた相手は、製品の`acoustic_guitar`である。音程、圧力、音量、設定を動かし続けたときは、同じように動かした`acoustic_guitar`に対して最大0.70（`brass_pop`）で、41音色とも合格した。測り方は[音の検査の設計](sound-checks-design.md)にある。
 - ピチカートは3人の合奏なので、音程は奏者を1人ずつ判定した。
 
 ## 3. 不合格の内容

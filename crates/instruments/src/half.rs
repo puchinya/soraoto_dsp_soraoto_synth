@@ -86,14 +86,14 @@ impl Half {
     }
 }
 
-/// From 40 kHz to 100 kHz the models run at the rate of the output. For any other it is halved or doubled until it lies there.
+/// From 40 kHz to 100 kHz the models run at the rate of the output. Any other is halved or doubled until it lies there.
 pub struct Resample { rate: f32, up: usize, down: usize, stages: [Half; 6], buffer: [[f32; 2]; 64], at: usize, idle: u32 }
 impl Resample {
-    /// `slow`: for models that are as good at half that rate, from 40 kHz to 64 kHz.
+    /// `slow`: for models that are as good at a lower rate: it is halved above 64 kHz, if it does not fall below 40 kHz.
     pub fn init(&mut self, out_rate: f32, slow: bool) {
         let most = if slow { 64_000.0 } else { 100_000.0 };
         (self.rate, self.up, self.down) = (out_rate, 0, 0);
-        while self.rate > most && self.up < 6 { self.rate *= 0.5; self.up += 1; }
+        while self.rate > most && self.rate >= 80_000.0 && self.up < 6 { self.rate *= 0.5; self.up += 1; }
         while self.rate < 40_000.0 && self.down < 6 { self.rate *= 2.0; self.down += 1; }
         for s in &mut self.stages { *s = Half::new(); }
         self.buffer = [[0.0; 2]; 64];

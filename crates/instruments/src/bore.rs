@@ -12,7 +12,7 @@ pub struct Air {
     /// What a mode loses, 1 - r², and its stiffness, 1 - 2r cos w + r². The usual factors 2r cos w and -r² lie so close to 2 and -1 for a low
     /// mode that f32 cannot take the small steps of a slur: one moves, the other does not, and the mode blows up.
     pub(crate) loss: [[f32; 4]; LANES], pub(crate) stiff: [[f32; 4]; LANES], pub(crate) out: [[f32; 4]; LANES],
-    pub(crate) y1: [[f32; 4]; LANES], pub(crate) ahead: [[f32; 4]; LANES], pub(crate) step: [[[f32; 4]; LANES]; 4], pub(crate) goal: [[[f32; 4]; LANES]; 4], pub(crate) left: u32,
+    pub(crate) y1: [[f32; 4]; LANES], pub(crate) ahead: [[f32; 4]; LANES], pub(crate) step: [[[f32; 4]; LANES]; 4], pub(crate) goal: [[[f32; 4]; LANES]; 4], /** Of each mode as the note gave it: angle of half a step, loss, and peak. */ pub(crate) out_to: [[f32; 4]; LANES], pub(crate) base: [[[f32; 4]; LANES]; 3], /** It moves once in so many samples. */ pub(crate) stride: u32, pub(crate) left: u32,
     pub coming: f32, pub at_once: f32, pub(crate) drive: f32,
     /// Lanes in which something rings, and those that have a mode after the last change. What is beyond them costs nothing. A mode that is gone
     /// takes `rests` steps to forget what rang in it.
@@ -22,7 +22,7 @@ pub struct Air {
 impl Air {
     pub fn new() -> Self {
         let (z, one) = ([[0.0; 4]; LANES], [[1.0; 4]; LANES]);
-        Self { gain: z, loss: one, stiff: one, out: z, y1: z, ahead: z, step: [z; 4], goal: [z; 4], left: 0, coming: 0.0, at_once: 0.0, drive: 0.0, used: 0, soon: 0, rests: 0 }
+        Self { gain: z, loss: one, stiff: one, out: z, y1: z, ahead: z, step: [z; 4], goal: [z; 4], out_to: z, base: [z; 3], stride: 1, left: 0, coming: 0.0, at_once: 0.0, drive: 0.0, used: 0, soon: 0, rests: 0 }
     }
     /// On the way to other modes.
     pub fn moves(&self) -> bool { self.left > 0 }
@@ -51,6 +51,10 @@ impl Air {
             let (l, k) = (i / 4, i % 4);
             let m = modes.get(i).copied().unwrap_or_default();
             let hz = m.hz * ratio;
+            self.base[0][l][k] = (PI * m.hz / rate) as f32;
+            self.base[1][l][k] = if m.hz > 0.0 { (0.5 * PI * m.hz / (m.q * rate)) as f32 } else { 0.0 };
+            self.out_to[l][k] = m.out as f32;
+            self.base[2][l][k] = if m.hz > 0.0 { m.peak as f32 } else { 0.0 };
             if m.hz <= 0.0 || hz > 0.45 * rate { continue; }
             let x = 0.5 * PI * hz / (m.q * rate);
             let r = (1.0 - x) / (1.0 + x);
@@ -64,27 +68,48 @@ impl Air {
         (self.used, self.rests) = (self.used.max(self.soon), 3);
         if samples == 0 {
             (self.gain, self.loss, self.stiff, self.out) = (to[0], to[1], to[2], to[3]);
-            self.left = 0;
+            (self.left, self.goal) = (0, to);
         } else {
             for (n, now) in [&self.gain, &self.loss, &self.stiff, &self.out].into_iter().enumerate() {
                 for l in 0..LANES { for k in 0..4 { self.step[n][l][k] = (to[n][l][k] - now[l][k]) / samples as f32; } }
             }
-            (self.left, self.goal) = (samples, to);
+            (self.left, self.goal, self.stride) = (samples, to, 1);
         }
         self.at_once = self.gain.as_flattened().iter().sum();
+    }
+    /// Moves all modes of the note to another `ratio` within `samples`, a multiple of 4. It costs little, because a bend asks for it again and again:
+    /// four modes at a time, and the filters move once in four samples.
+    pub fn bend(&mut self, ratio: f32, samples: u32) {
+        let v = F32x4::splat; let (one, by, part) = (v(1.0), v(ratio), v(4.0 / samples as f32));
+        for l in 0..self.used.max(self.soon).min(LANES) {
+            let [angle, x, peak] = [0, 1, 2].map(|i| F32x4::load(&self.base[i][l]));
+            let (angle, x) = (angle * by, x * by);
+            let under = one + x; let (r, gone) = ((one - x) / under, v(2.0) * x / under);
+            let y = angle * angle;
+            let half = angle * (one + y * (v(-1.0 / 6.0) + y * (v(1.0 / 120.0) + y * (v(-1.0 / 5040.0) + y * (v(1.0 / 362_880.0) + y * v(-1.0 / 39_916_800.0))))));
+            let loss = gone * (one + r);
+            let to = [v(0.5) * loss * peak, loss, gone * gone + v(4.0) * r * half * half, F32x4::load(&self.out_to[l])];
+            // A mode that is not there, or too high to be one, forgets everything at once.
+            let high = v(0.45 * core::f32::consts::PI); let there = |a, b| v(0.0).less(angle, high.less(angle, b, a), b);
+            let to = [there(to[0], v(0.0)), there(to[1], one), there(to[2], one), there(to[3], v(0.0))];
+            for (n, (to, now)) in to.into_iter().zip([&self.gain, &self.loss, &self.stiff, &self.out]).enumerate() {
+                (self.step[n][l], self.goal[n][l]) = (((to - F32x4::load(&now[l])) * part).to_array(), to.to_array());
+            }
+        }
+        (self.left, self.stride) = (samples, 4);
     }
     /// Takes the flow that was found with `coming` and `at_once`; returns the pressure here and what leaves at the far end.
     #[inline(always)]
     pub fn process(&mut self, flow: f32) -> (f32, f32) {
         if self.left > 0 {
             self.left -= 1;
-            for l in 0..self.used.min(LANES) { for k in 0..4 {
+            if self.left % self.stride == 0 { for l in 0..self.used.min(LANES) { for k in 0..4 {
                 self.gain[l][k] += self.step[0][l][k]; self.loss[l][k] += self.step[1][l][k];
                 self.stiff[l][k] += self.step[2][l][k]; self.out[l][k] += self.step[3][l][k];
             } }
             // The sum of many small steps is not the goal, and a pole this close to the circle must not be off.
             if self.left == 0 { [self.gain, self.loss, self.stiff, self.out] = self.goal; }
-            self.at_once = self.gain.as_flattened().iter().sum();
+            self.at_once = self.gain.as_flattened().iter().sum(); }
         } else if self.rests > 0 { self.rests -= 1; if self.rests == 0 { self.used = self.soon; } }
         let (now, before) = (F32x4::splat(flow), F32x4::splat(self.drive));
         let zero = F32x4::splat(0.0);

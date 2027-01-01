@@ -15,7 +15,7 @@ pitch-check = { path = "../../tools/pitch-check" }
 # The models themselves are in the product.
 soraoto-synth-instruments = { path = "../../crates/instruments", features = ["practice"] }
 # The load that no new instrument may exceed.
-acoustic-guitar-core = { path = "../../crates/acoustic-guitar-core" }
+soraoto-synth-acoustic-guitar = { path = "../../crates/acoustic-guitar" }
 plucked-string-core = { path = "../../crates/plucked-string-core" }
 
 # The sounds that are in the plugin today, for the comparison.

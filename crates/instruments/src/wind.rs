@@ -1,7 +1,7 @@
 //! Reeds, jets and lips on tubes. The air in the tube comes from `bore`; the flow through the player's end is solved with it in closed form.
 use crate::{bore::*, half::{inner_rate, Half}, kinds::{Kind::*, *}, same::{Known, Same}, sine::sine};
 use core::f64::consts::TAU;
-use plucked_string_core::math::Rng;
+use plucked_string_core::{math::Rng, simd::F32x4};
 
 pub mod four;
 
@@ -84,8 +84,8 @@ impl Wind {
     pub fn lead(&mut self, velocity: f64, bend: f64, samples: u32) -> bool {
         if !self.on { return true; }
         if self.next_note.is_some() || self.air.moves() { return false; }
-        self.bend = bend; self.blow(velocity);
-        self.air.tune(&self.given, self.ratio, self.rate, samples << self.over as u32);
+        let was = self.ratio; self.bend = bend; self.blow(velocity);
+        if self.ratio != was { self.air.bend(self.ratio as f32, samples << self.over as u32); }
         true
     }
     /// A note that was let go in this moment is held after all, because a slur goes on from it.
@@ -265,7 +265,7 @@ impl Wind {
                 let shut = -LIPS; if self.x < shut { self.x = shut + (self.x - shut) * 0.4; self.v *= 0.92; }
                 // Who blows louder holds the lips tighter too. So they swing as they do in a soft note, and only the pressure is higher: all above is in
                 // units of the pressure that shuts the lips.
-                let loud = self.loud_now; let pressure = self.known[0].get([loud, 0.0], || (1.8 * (loud - 0.95)).exp2_s());
+                let loud = self.loud_now; let pressure = if loud == self.loud { self.known[0].get([loud, 0.0], || (1.8 * (loud - 0.95)).exp2_s()) } else { swelling(F32x4::splat(loud)).to_array()[0] };
                 // The wave that runs down the tube. Its crests are faster than its troughs, so a loud wave arrives with a steep front, which is what makes
                 // loud brass bright. A front takes in what it overtakes. The wave is known 2 ms before it is sent, so that what follows can look ahead.
                 let wave = 0.5 * (here + flow);
@@ -312,6 +312,14 @@ impl Wind {
         let y = y + self.gap[0]; self.was = [y, self.was[0]];
         y
     }
+}
+/// Two to the power of `1.8 * (loud - 0.95)`, to 1e-6, while the breath of brass swells.
+#[inline(always)]
+fn swelling(loud: F32x4) -> F32x4 {
+    let (c, one) = (F32x4::splat, F32x4::splat(1.0));
+    let x = (loud - c(0.95)) * c(0.9 * core::f32::consts::LN_2);
+    let y = one + x * (one + x * (c(1.0 / 2.0) + x * (c(1.0 / 6.0) + x * (c(1.0 / 24.0) + x * (c(1.0 / 120.0) + x * (c(1.0 / 720.0) + x * c(1.0 / 5040.0)))))));
+    y * y
 }
 /// The time in which the tongue stops a note, in s.
 const TONGUE: f32 = 0.002;

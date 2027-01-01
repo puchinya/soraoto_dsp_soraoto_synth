@@ -153,10 +153,13 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     let slurred_ones = matches!(audition::ALL.iter().find(|a| a.0 == name).unwrap().1, "擦弦" | "リード" | "フルート属" | "金管") && !many || name == "vocal_ah";
     let mut judged = 0; let mut alone: Vec<(i32, f64, f64)> = vec![];
     if many {
-        let keys = every(if touch { &[0.3, 0.7, 0.9] } else { &[0.7] }, if name == "brass_pop" || name == "church_organ" { 1 } else { 3 });
+        let keys = every(if touch { &[0.3, 0.7, 0.9] } else { &[0.7] }, if matches!(name, "brass_pop" | "church_organ" | "pizzicato_strings") { 1 } else { 3 });
         let mut parts = audition::parts(name, &(low..=high).collect::<Vec<_>>(), 48000.0); let p = phrase(name, &keys);
         let bad = std::thread::scope(|s| { let jobs: Vec<_> = parts.drain(..).map(|(who, off, player)| { let (p, tune) = (&p, &tune); s.spawn(move || { let mut player = player; play(&mut *player, p, 0.3, 48000.0).iter().zip(p).filter_map(|((a, _), n)| tune(n.midi as f64 + off, a, 48000.0).map(|t| format!("{who} {} {t} at {}", n.midi, n.vel))).collect::<Vec<_>>() }) }).collect(); judged += jobs.len() * keys.len(); jobs.into_iter().flat_map(|j| j.join().unwrap()).collect() });
         out.push(("in tune, each alone", bad));
+        if name == "pizzicato_strings" {
+            out.push(("in tune at 44.1 and 96 kHz", [44100.0, 96000.0].into_iter().flat_map(|r| { let p = phrase(name, &[low + 3, middle, high - 3].map(|k| (k, 0.7))); audition::parts(name, &[], r).into_iter().flat_map(|(who, off, mut player)| { judged += p.len(); play(&mut *player, &p, 0.3, r).iter().zip(&p).filter_map(|((a, _), n)| tune(n.midi as f64 + off, a, r).map(|t| format!("{who} {} {t}@{:.0}", n.midi, r / 1000.0))).collect::<Vec<_>>() }).collect::<Vec<_>>() }).collect()));
+        }
     } else {
         let keys = every(&[0.3, 0.7, 0.9], 1); judged += keys.len(); let (p, mut player) = make(name, Some(&phrase(name, &keys)), 48000.0);
         // What nothing stops would still sound under the next note, so each note gets its own instrument.

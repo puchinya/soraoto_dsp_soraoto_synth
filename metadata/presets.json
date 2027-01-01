@@ -168,7 +168,7 @@
     "values": {"chorus_mix": 0, "engine_model": "plucked_string", "master_gain": 0.45, "plucked_string_model": "harp", "saturation": 0}
   },
   "harpsichord": {
-    "id": 463084044, "category": "Keys", "instrument": "Keys", "style": "baroque, classical", "character": "bright, even", "comment": "Harpsichord, bright and even, for baroque lines", "tags": ["factory", "keys"], "attributes": {"soraoto.engine": "plucked_string", "soraoto.recommended_range": "C2-C6", "soraoto.polyphony": "24", "soraoto.cpu_class": "medium", "soraoto.roles": "chords, lead, arpeggio", "soraoto.plays": "both", "soraoto.techniques": "arpeggios, staccato"},
+    "id": 463084044, "category": "Keys", "instrument": "Keys", "style": "baroque, classical", "character": "bright, even", "comment": "Harpsichord, bright and even, for baroque lines", "tags": ["factory", "keys"], "attributes": {"soraoto.engine": "plucked_string", "soraoto.recommended_range": "C2-C6", "soraoto.polyphony": "12", "soraoto.cpu_class": "medium", "soraoto.roles": "chords, lead, arpeggio", "soraoto.plays": "both", "soraoto.techniques": "arpeggios, staccato"},
     "values": {"chorus_mix": 0, "engine_model": "plucked_string", "master_gain": 0.45, "plucked_string_model": "harpsichord", "saturation": 0}
   },
   "jazz_guitar": {
@@ -252,7 +252,7 @@
     "values": {"engine_model": "electric_bass", "master_gain": 0.516, "chorus_mix": 0, "saturation": 0, "filter_cutoff": 20000, "electric_bass_model": "split_coil", "electric_bass_finger_mix": 0.0, "electric_bass_pick_hardness": 0.7, "electric_bass_pluck_position": 0.14, "electric_bass_pick_noise": 0.4}
   },
   "pizzicato_strings": {
-    "id": 2229249754, "category": "Strings", "instrument": "Strings", "style": "orchestral, classical", "character": "round, dry", "comment": "Strings plucked with the finger, short and round", "tags": ["factory", "strings"], "attributes": {"soraoto.engine": "plucked_string", "soraoto.recommended_range": "C2-C6", "soraoto.polyphony": "24", "soraoto.cpu_class": "medium", "soraoto.roles": "rhythm, arpeggio", "soraoto.plays": "both", "soraoto.techniques": "pizzicato, staccato"},
+    "id": 2229249754, "category": "Strings", "instrument": "Strings", "style": "orchestral, classical", "character": "round, dry", "comment": "Strings plucked with the finger, short and round", "tags": ["factory", "strings"], "attributes": {"soraoto.engine": "plucked_string", "soraoto.recommended_range": "C2-C6", "soraoto.polyphony": "8", "soraoto.cpu_class": "medium", "soraoto.roles": "rhythm, arpeggio", "soraoto.plays": "both", "soraoto.techniques": "pizzicato, staccato"},
     "values": {"chorus_mix": 0, "engine_model": "plucked_string", "master_gain": 0.45, "plucked_string_model": "pizzicato", "saturation": 0}
   },
   "pluck_bass": {

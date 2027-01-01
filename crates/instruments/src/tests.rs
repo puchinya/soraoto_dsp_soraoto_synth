@@ -103,6 +103,160 @@ fn sounds_at_every_rate() {
     });
 }
 
+fn level(x: &[f32]) -> f32 { 10.0 * (x.iter().map(|x| x * x).sum::<f32>() / x.len() as f32).max(1e-12).log10() }
+
+/// Between 64 and 80 kHz, and at twice that, a rate can neither be halved nor doubled into the usual range.
+#[test]
+fn keeps_its_pitch_at_odd_rates() {
+    let cases: Vec<_> = [PipeOrgan, Singer, Woodwind].into_iter().flat_map(|f| [32_000.0, 50_000.0, 65_000.0, 72_000.0, 79_000.0, 144_000.0].map(|r| (f, r))).collect();
+    each(&cases, |&(f, r)| {
+        let mut p = player(f, 0, r);
+        p.note_on(1, 62.0, 0.7, 0);
+        run(&mut p, (0.3 * r) as usize, 512);
+        let n = (0.1 * r) as usize;
+        let x = run(&mut p, 2 * n, 512);
+        // The organ has a stop that sounds an octave lower.
+        let lag = (r / 293.66 * if f == PipeOrgan { 2.0 } else { 1.0 }).round() as usize;
+        let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+        let (a, b) = (&x[..n], &x[lag..lag + n]);
+        let like = dot(a, b) / (dot(a, a) * dot(b, b)).sqrt();
+        assert!(like > 0.8, "{f:?} at {r}: {like}");
+    });
+}
+
+#[test]
+fn survives_impossible_notes() {
+    each(&all(), |&(f, m)| {
+        let mut p = player(f, m, RATE);
+        for (i, pitch) in [1e9, -1e9, 1e30, f32::MIN, f32::NAN, f32::INFINITY].into_iter().enumerate() { p.note_on(i as u64, pitch, 0.7, 0); p.note_off(i as u64); }
+        assert!(peak(&run(&mut p, 4800, 128)).is_finite());
+        p.reset();
+        p.note_on(1, key(f, m), f32::NAN, 0);
+        p.note_on(2, key(f, m), 0.7, 0);
+        let mut fresh = player(f, m, RATE);
+        fresh.note_on(2, key(f, m), 0.7, 0);
+        assert!(run(&mut p, 9600, 128) == run(&mut fresh, 9600, 128), "{f:?} {m}");
+    });
+}
+
+/// What a new note adds to each of the first samples after it, and the peak of what sounded before.
+fn added(f: Family, m: usize, notes: usize, volumes: [f32; 2]) -> (Vec<f32>, f32) {
+    let play = |new: bool| {
+        let mut p = player(f, m, RATE);
+        let mut before = 0.0f32;
+        for i in 0..notes { let id = i as u64; p.note_on(id, key(f, m) - 12.0 + i as f32, 0.7, 0); p.express(id, 4, volumes[0]); before = before.max(peak(&run(&mut p, if i + 1 == notes { 12_001 } else { 1_000 }, 128))); }
+        if new { p.note_on(99, key(f, m) + 1.5, 0.02, 0); p.express(99, 4, volumes[1]); }
+        (run(&mut p, 2_000, 128), before)
+    };
+    let ((with, before), (without, _)) = (play(true), play(false));
+    ((0..4).chain(2_000..2_004).map(|i| with[i] - without[i]).collect(), before)
+}
+
+/// The volume of the new note must not change at once what sounds already. What the new note itself brings is taken away first: where every
+/// note has a bar or a string of its own, that is as much louder as its volume.
+#[test]
+fn a_new_note_does_not_make_the_volume_jump() {
+    each(&all(), |&(f, m)| for [from, to] in [[0.2, 1.0], [1.0, 0.2]] {
+        let ((same, _), (other, before)) = (added(f, m, 1, [from, from]), added(f, m, 1, [from, to]));
+        let own = if matches!(f, ChromaticPercussion | PluckedString) { to / from } else { 1.0 };
+        let j = same.iter().zip(&other).map(|(s, o)| (o - s * own).abs()).fold(0.0, f32::max) / before;
+        assert!(j < 0.15, "{f:?} {m} from {from} to {to}: {j}");
+    });
+}
+
+#[test]
+fn a_string_whose_place_is_needed_fades() {
+    each(&(0..7).collect::<Vec<_>>(), |&m| { let (x, before) = added(PluckedString, m, 24, [1.0; 2]); let j = peak(&x) / before; assert!(j < 0.05, "{m}: {j}"); });
+}
+
+#[test]
+fn a_slur_back_finds_the_volume_and_the_bend_again() {
+    for f in [SoloStrings, Woodwind, OrchestralBrass, Singer] {
+        let mut p = player(f, 0, RATE);
+        let mut off = settings(f, 0); off[if f == Singer { 2 } else { 1 }] = 0.0; p.set(&off, false);
+        let k = key(f, 0);
+        p.note_on(1, k, 0.6, 0);
+        p.express(1, 4, 0.25); p.express(1, 1, 0.5);
+        // The period, near the one that the key has.
+        let near = (RATE / (440.0 * ((k + 0.5 - 69.0) / 12.0).exp2())) as usize;
+        let measure = |p: &mut Player| {
+            run(p, 24_000, 128);
+            let x = run(p, 12_000, 128)[..12_000].to_vec();
+            let like = |lag: usize| x[..11_000].iter().zip(&x[lag..]).map(|(a, b)| (a * b) as f64).sum::<f64>();
+            let lag = (near * 4 / 5..=near * 5 / 4).max_by(|a, b| like(*a).total_cmp(&like(*b))).unwrap();
+            (level(&x), lag as i32)
+        };
+        let before = measure(&mut p);
+        p.note_on(2, k + 4.0, 0.6, 0);
+        run(&mut p, 12_000, 128);
+        // It also hears what is asked of it while another note sounds.
+        p.express(1, 1, 0.5);
+        p.note_off(2);
+        let after = measure(&mut p);
+        assert!((before.0 - after.0).abs() < 2.0 && (before.1 - after.1).abs() <= 1, "{f:?}: {before:?} {after:?}");
+    }
+}
+
+#[test]
+fn a_harpsichord_is_as_loud_at_any_velocity() {
+    let play = |v: f32| { let mut p = player(PluckedString, 1, RATE); p.note_on(1, 60.0, v, 0); run(&mut p, 24_000, 128) };
+    assert!(play(0.2) == play(1.0));
+}
+
+/// The two strings of a harpsichord key and the three players of a pizzicato stay apart when an expression comes.
+#[test]
+fn an_expression_leaves_the_tuning_of_the_strings() {
+    for m in [1, 6] {
+        let play = |ask: bool| { let mut p = player(PluckedString, m, RATE); p.note_on(1, 60.0, 0.7, 0); if ask { p.express(1, 2, 0.5); } run(&mut p, 24_000, 128) };
+        let (a, b) = (play(false), play(true));
+        let off: Vec<f32> = a.iter().zip(&b).map(|(a, b)| a - b).collect();
+        assert!(level(&off) < level(&a) - 40.0, "{m}: {}", level(&off) - level(&a));
+    }
+}
+
+/// A note takes the place of one that still fades, is let go before it begins, and a slur goes on from it.
+#[test]
+fn a_note_is_whole_after_a_stolen_seat() {
+    for (f, m) in [(FreeReed, 0), (Singer, 1)] {
+        let end = |p: &mut Player| { run(p, 24_000, 128); level(&run(p, 12_000, 128)) };
+        let mut p = player(f, m, RATE);
+        for i in 0..8 { p.note_on(i, 50.0 + i as f32, 0.7, 0); }
+        run(&mut p, 9_600, 128);
+        p.note_on(20, 62.0, 0.7, 0);
+        run(&mut p, 100, 50);
+        p.note_off(20);
+        p.note_on(21, 64.0, 0.7, crate::player::LEGATO);
+        for i in 0..8 { p.note_off(i); }
+        let mut fresh = player(f, m, RATE);
+        fresh.note_on(21, 64.0, 0.7, 0);
+        let (a, b) = (end(&mut p), end(&mut fresh));
+        assert!((a - b).abs() < 1.0, "{f:?}: {a} {b}");
+    }
+}
+
+/// As many as the specification says: one more, and the first is gone.
+#[test]
+fn plucked_strings_hold_as_many_notes_as_they_should() {
+    for (m, most) in [(0, 24), (1, 12), (2, 24), (6, 8)] {
+        // What is left of the first note after the others. It is made silent and not left out, which would change how the others are plucked.
+        let first = |others: usize| {
+            let play = |volume: f32| {
+                let mut p = player(PluckedString, m, RATE);
+                p.note_on(0, 41.0, 0.7, 0);
+                p.express(0, 4, volume);
+                for i in 1..=others { run(&mut p, 128, 128); p.note_on(i as u64, 60.0 + i as f32, 0.7, 0); }
+                // The body rings on for a while after the string is gone.
+                run(&mut p, 4_800, 128);
+                run(&mut p, 4_800, 128)
+            };
+            let off: Vec<f32> = play(1.0).iter().zip(&play(0.0)).map(|(a, b)| a - b).collect();
+            level(&off)
+        };
+        let (kept, gone) = (first(most - 1), first(most));
+        assert!(kept > gone + 20.0, "{m}: {kept} {gone}");
+    }
+}
+
 /// The engine gives a plugin 64 KB of stack.
 #[test]
 fn needs_little_stack() {

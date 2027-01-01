@@ -43,20 +43,22 @@ const LEVELS: [f32; 41] = [
     0.7178, 1.13, 0.8953, 0.7516, 0.6405, // trumpet, trombone, french_horn, tuba, section
     0.5248, // organ
     4.477, 4.742, // accordion, harmonica
-    1.963, 1.845, 3.045, 3.274, 15.9, 1.117, 4.931, // harp, harpsichord, koto, shamisen, sitar, clavinet, pizzicato
+    1.963, 1.845, 3.045, 3.274, 15.9, 1.117, 5.116, // harp, harpsichord, koto, shamisen, sitar, clavinet, pizzicato
     0.3944, 0.871, 0.3051, 0.3512, 0.2887, 33.54, 46.23, 0.77, // marimba, xylophone, vibraphone, glockenspiel, celesta, music_box, kalimba, electric_piano
     4.131, 3.292, // solo, choir
 ];
 
 /// Numbers of the articulations in the descriptor.
 const STACCATO: u32 = 14;
-const LEGATO: u32 = 18;
+pub(crate) const LEGATO: u32 = 18;
 
 /// The most seats, and the most instruments, pipes or players in them.
 const SEATS: usize = 24;
 const UNITS: usize = 24;
 /// Samples between two looks at bends and swells.
 const CONTROL: usize = BLOCK;
+/// The same for instruments that are costly to change.
+const HEAVY: usize = 4 * CONTROL;
 /// Notes that begin within this time are a chord, and a slur follows the end of a note within it, in s.
 const TOGETHER: f32 = 0.02;
 
@@ -104,10 +106,12 @@ struct Seat {
     most: f32,
     /// A bend or swell has not reached the instrument yet.
     due: bool,
+    /// It took over an instrument that was still heard, whose volume must not jump.
+    rang: bool,
     /// Took a note while another rang, and lets that fade first.
     next: Option<(f32, f32)>, fade: f32,
 }
-impl Seat { const FREE: Self = Self { id: 0, pitch: 0.0, velocity: 0.0, want: [0.0, 0.0, 1.0], now: [0.0, 0.0, 1.0], down: false, held: false, sounds: false, began: u32::MAX, ended: u32::MAX, quiet: 0, most: 0.0, due: false, next: None, fade: 1.0 }; }
+impl Seat { const FREE: Self = Self { id: 0, pitch: 0.0, velocity: 0.0, want: [0.0, 0.0, 1.0], now: [0.0, 0.0, 1.0], down: false, held: false, sounds: false, began: u32::MAX, ended: u32::MAX, quiet: 0, most: 0.0, due: false, rang: false, next: None, fade: 1.0 }; }
 
 /// The volume of a seat over a few samples.
 #[derive(Copy, Clone)]
@@ -146,7 +150,11 @@ impl Ramp {
 
 /// A key that is down although its player has gone on to another note by a slur.
 #[derive(Copy, Clone)]
-struct Under { id: u64, pitch: f32, velocity: f32, seat: usize }
+struct Under { id: u64, pitch: f32, velocity: f32, want: [f32; 3], seat: usize }
+/// What an expression asks of a note: 1 pitch in semitones, 2 pressure, 4 volume.
+fn ask(want: &mut [f32; 3], expression: u32, value: f32) {
+    match expression { 1 => want[0] = value.clamp(-48.0, 48.0), 2 => want[1] = value.clamp(0.0, 1.0), 4 => want[2] = value.clamp(0.0, 1.0), _ => {} }
+}
 
 /// Lives in zeroed memory, because it is too large for a stack. `select` makes it ready.
 pub struct Player {
@@ -203,7 +211,7 @@ impl Player {
         (self.seats, self.under, self.next, self.clock, self.pedal, self.stops) = ([Seat::FREE; SEATS], [None; SEATS], 0, 0, false, self.settings);
         (self.count, self.ranks) = match self.family {
             SoloStrings => (4, 1), StringSection | FreeReed => (8, 1), Woodwind => (4, 1), OrchestralBrass => if self.model < 4 { (4, 1) } else { (8, 2) },
-            PipeOrgan => (6, 4), PluckedString => (SEATS, 1), ChromaticPercussion => (16, 1), Singer => if self.model == 0 { (4, 1) } else { (8, 1) },
+            PipeOrgan => (6, 4), PluckedString => (plucked::SOUNDING / if self.model == 1 { 2 } else if self.model == 6 { 3 } else { 1 }, 1), ChromaticPercussion => (16, 1), Singer => if self.model == 0 { (4, 1) } else { (8, 1) },
         };
         let (rate, model) = (self.rate, self.model);
         // SAFETY: each unit is written here before anything reads it, and none of them needs `Drop`.
@@ -263,7 +271,8 @@ impl Player {
     /// The pitch that a key has on this instrument: what it cannot reach at all sounds in another octave.
     fn reach(&self, pitch: f32) -> f32 {
         let (low, high) = match self.family { SoloStrings => Violin::range(STRINGS[self.model].0), StringSection => (28.0, 106.0), PluckedString => (24.0, 108.0), _ => (12.0, 120.0) };
-        let mut p = pitch;
+        // Far beyond any key a step of an octave would be lost in the number.
+        let mut p = pitch.clamp(-1200.0, 1200.0);
         while p < low { p += 12.0; }
         while p > high { p -= 12.0; }
         p
@@ -271,7 +280,7 @@ impl Player {
 
     /// `articulation` is a number of the list in the descriptor, 0 for a plain note.
     pub fn note_on(&mut self, id: u64, pitch: f32, velocity: f32, articulation: u32) {
-        if !self.ready || !pitch.is_finite() { return; }
+        if !self.ready || !pitch.is_finite() || velocity.is_nan() { return; }
         let (pitch, velocity, near) = (self.reach(pitch), velocity.clamp(0.0, 1.0), (TOGETHER * self.rate) as u32);
         let latest = |s: &[Seat], f: fn(&Seat) -> u32| (0..s.len()).min_by_key(|i| f(&s[*i]));
         // A slur: from the latest note that is held, or, if it is written as one, from the one that has just ended.
@@ -280,8 +289,8 @@ impl Player {
         let from = latest(seats, |s| if s.down { s.began } else { u32::MAX }).filter(|i| self.solo() && seats[*i].down && seats[*i].began >= near)
             .or(latest(seats, |s| if s.down { u32::MAX } else { s.ended }).filter(|i| asked && !seats[*i].down && seats[*i].ended < near));
         if let Some(s) = from {
-            if self.seats[s].down { let old = self.seats[s]; if let Some(free) = self.under.iter_mut().find(|u| u.is_none()) { *free = Some(Under { id: old.id, pitch: old.pitch, velocity: old.velocity, seat: s }); } }
-            else { self.hold(s); }
+            if self.seats[s].down { let old = self.seats[s]; if let Some(free) = self.under.iter_mut().find(|u| u.is_none()) { *free = Some(Under { id: old.id, pitch: old.pitch, velocity: old.velocity, want: old.want, seat: s }); } }
+            else if self.seats[s].next.is_none() { self.hold(s); }
             return self.start(s, id, pitch, velocity, Stroke::Legato);
         }
         let s = self.seat(pitch, near);
@@ -306,13 +315,17 @@ impl Player {
         let slur = stroke == Stroke::Legato;
         // Another bar, tongue or throat takes over: what rings fades within 3 ms.
         let other = matches!(self.family, ChromaticPercussion) && self.seats[s].pitch != pitch || !slur && matches!(self.family, FreeReed) || !slur && self.family == Singer && self.model == 1;
-        let rings = self.seats[s].sounds && other;
+        // Nor can a slur come from a note that has not begun because the one before still fades.
+        let rings = self.seats[s].sounds && (other || self.seats[s].next.is_some());
         // A string whose place on the list is needed is damped.
         if self.family == PluckedString && self.seats[s].held { self.release(s); }
         // The looks begin with the sound, so that they do not depend on how the silence before was cut into blocks.
         if self.silent() { self.clock = 0; }
+        // What is still heard keeps its volume and goes from there to that of the new note. The strings of a soloist share it.
+        let heard = |s: &Seat| (s.sounds && (s.began > 0 || s.rang)).then_some(s.now[2]);
+        let volume = if self.family == SoloStrings { self.seats[..self.count].iter().find_map(heard) } else { heard(&self.seats[s]) };
         let seat = &mut self.seats[s];
-        *seat = Seat { id, pitch, velocity, down: true, held: true, sounds: true, began: 0, now: if slur { seat.now } else { Seat::FREE.now }, fade: seat.fade, next: if rings { Some((pitch, velocity)) } else { None }, ..Seat::FREE };
+        *seat = Seat { id, pitch, velocity, down: true, held: true, sounds: true, began: 0, now: [0.0, 0.0, volume.unwrap_or(1.0)], rang: volume.is_some(), fade: if rings { seat.fade } else { 1.0 }, next: if rings { Some((pitch, velocity)) } else { None }, ..Seat::FREE };
         if !rings { self.sound(s, stroke); }
     }
 
@@ -361,18 +374,25 @@ impl Player {
         for u in &mut self.under { if u.is_some_and(|u| u.id == id) { *u = None; } }
         let Some(s) = (0..self.count).find(|s| self.seats[*s].down && self.seats[*s].id == id) else { return };
         // Back to the key that is still down.
-        if let Some(back) = self.under.iter_mut().rev().find(|u| u.is_some_and(|u| u.seat == s)).and_then(Option::take) { return self.start(s, back.id, back.pitch, back.velocity, Stroke::Legato); }
+        if let Some(back) = self.under.iter_mut().rev().find(|u| u.is_some_and(|u| u.seat == s)).and_then(Option::take) {
+            self.start(s, back.id, back.pitch, back.velocity, Stroke::Legato);
+            let seat = &mut self.seats[s];
+            (seat.want, seat.now[0], seat.now[1], seat.due) = (back.want, back.want[0], back.want[1], true);
+            return;
+        }
         self.seats[s].down = false;
         if !self.pedal { self.release(s); }
     }
 
     /// `expression`: 1 pitch in semitones, 2 pressure, 4 volume.
     pub fn express(&mut self, id: u64, expression: u32, value: f32) {
-        if !value.is_finite() { return; }
+        if !self.ready || !value.is_finite() { return; }
+        for u in self.under.iter_mut().flatten().filter(|u| u.id == id) { ask(&mut u.want, expression, value); }
+        if self.family == PluckedString && expression == 4 { self.strings().loud(id, value.clamp(0.0, 1.0)); }
         for s in self.seats.iter_mut().filter(|s| s.id == id && (s.held || s.sounds)) {
-            match expression { 1 => s.want[0] = value.clamp(-48.0, 48.0), 2 => s.want[1] = value.clamp(0.0, 1.0), 4 => s.want[2] = value.clamp(0.0, 1.0), _ => {} }
+            ask(&mut s.want, expression, value);
             // At the very start there is nothing to glide from.
-            if s.began == 0 { s.now = s.want; s.due = true; }
+            if s.began == 0 { s.now = [s.want[0], s.want[1], if s.rang { s.now[2] } else { s.want[2] }]; s.due = true; }
         }
     }
 
@@ -382,24 +402,28 @@ impl Player {
     fn control(&mut self) {
         let (long, dies, shared) = ((0.1 * self.rate) as u32, self.dies(), self.shares());
         let most = self.seats[..self.count].iter().fold(0.0f32, |m, s| m.max(s.most));
+        // A string that is turned down has not died away.
+        let waits = self.family == PluckedString && self.strings().waits();
+        // Tubes and throats are costly to change, and glide from one change to the next by themselves.
+        let heavy = matches!(self.family, Woodwind | OrchestralBrass | PipeOrgan | Singer);
         for s in 0..self.count {
             let seat = &mut self.seats[s];
             if !seat.sounds { continue; }
             // Below -120 dB nobody hears it.
-            seat.quiet = if if shared { most } else { seat.most } > 1e-6 || seat.began == 0 { 0 } else { seat.quiet.saturating_add(CONTROL as u32) };
+            seat.quiet = if if shared { most } else { seat.most } > 1e-6 || waits || seat.began == 0 { 0 } else { seat.quiet.saturating_add(CONTROL as u32) };
             seat.most = 0.0;
             if seat.quiet > long && (dies || !seat.held) { seat.sounds = false; seat.held &= seat.down; continue; }
             if seat.next.is_some() { if seat.fade <= 0.0 { self.take_over(s); } continue; }
             let was = seat.now;
             for i in 0..2 { let d = seat.want[i] - seat.now[i]; seat.now[i] = if d.abs() < 1e-3 { seat.want[i] } else { seat.now[i] + 0.15 * d }; }
             seat.due |= was[..2] != seat.now[..2];
-            if !seat.due && self.family != Singer { continue; }
+            if !seat.due && self.family != Singer || heavy && self.clock % HEAVY != 0 && seat.began >= HEAVY as u32 { continue; }
             let (pitch, loud, id, bend) = (seat.pitch + seat.now[0], seat.velocity + (1.0 - seat.velocity) * seat.now[1], seat.id, seat.now[0]);
             seat.due = false;
             match self.family {
                 SoloStrings | StringSection => { let (v, id) = if self.family == SoloStrings { (0, s as u64 + 1) } else { (s, 1) }; let v = &mut self.violins()[v]; v.bend(id, pitch as f64); v.swell(id, loud as f64); }
                 // A tube that is still changing its length takes it at the next look.
-                Woodwind | OrchestralBrass | PipeOrgan => { let by = (bend as f64 / 12.0).exp2_s(); for r in 0..self.ranks { let i = s * self.ranks + r; if !self.winds()[i].lead(loud as f64, by, CONTROL as u32) { self.seats[s].due = true; } } }
+                Woodwind | OrchestralBrass | PipeOrgan => { let by = (bend as f64 / 12.0).exp2_s(); for r in 0..self.ranks { let i = s * self.ranks + r; if !self.winds()[i].lead(loud as f64, by, HEAVY as u32) { self.seats[s].due = true; } } }
                 FreeReed => { let v = &mut self.reeds()[s]; v.bend = bend; v.swell(loud); }
                 PluckedString => self.strings().bend(id, pitch),
                 Singer => { let vowel = self.settings[1]; let v = &mut self.singers()[s]; v.bend(pitch); v.swell(loud, vowel); }
@@ -414,10 +438,18 @@ impl Player {
     fn stretch(&mut self, left: &mut [f32], right: &mut [f32]) {
         let (slow, quick) = (240.0 / self.rate, 1.0 / (0.003 * self.rate));
         if self.shares() {
-            // All notes share a body, so the volume is that of the latest.
-            let Some(s) = (0..self.count).filter(|s| self.seats[*s].sounds).min_by_key(|s| self.seats[*s].began) else { return };
+            if !self.seats[..self.count].iter().any(|s| s.sounds) { return; }
+            if self.family == PluckedString {
+                // Each string has its own volume on the way to the body.
+                let (p, mut most) = (self.strings(), 0.0f32);
+                for (l, r) in left.iter_mut().zip(right) { let x = p.next(); *l += x[0]; *r += x[1]; most = most.max(x[0].abs()).max(x[1].abs()); }
+                for s in self.seats[..self.count].iter_mut().filter(|s| s.sounds) { s.most = s.most.max(most); }
+                return;
+            }
+            // A soloist has one bow, and the volume is that of the latest note it holds.
+            let Some(s) = (0..self.count).rev().filter(|s| self.seats[*s].sounds).min_by_key(|s| (!self.seats[*s].held, self.seats[*s].began)) else { return };
             let mut way = Way::of(&self.seats[s], slow, quick);
-            if self.family == SoloStrings { let mut x = [[0.0; 2]; BLOCK]; self.violins()[0].block(&mut x[..left.len()]); let mut x = x.into_iter(); way.add(left, right, || x.next().unwrap_or_default()); } else { let p = self.strings(); way.add(left, right, || p.next()); }
+            let mut x = [[0.0; 2]; BLOCK]; self.violins()[0].block(&mut x[..left.len()]); let mut x = x.into_iter(); way.add(left, right, || x.next().unwrap_or_default());
             for s in self.seats[..self.count].iter_mut().filter(|s| s.sounds) { (s.now[2], s.most) = (way.volume, s.most.max(way.most)); }
             return;
         }
@@ -464,7 +496,7 @@ impl Player {
             Singer => self.singers()[s] = Singers::new(rate, true, if model == 0 { 1 } else { 4 }), _ => {}
         }
         self.shake();
-        (self.seats[s].next, self.seats[s].fade) = (None, 1.0);
+        let seat = &mut self.seats[s]; (seat.next, seat.fade, seat.now[2]) = (None, 1.0, seat.want[2]);
         self.sound(s, Stroke::Detache);
         if !self.seats[s].held { self.release(s); }
     }

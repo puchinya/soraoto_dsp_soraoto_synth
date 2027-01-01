@@ -88,8 +88,10 @@ const AHEAD: usize = 5;
 /// The air in four tubes.
 struct Tubes {
     modes: Modes, step: [[V; 4]; MODES],
-    /// Of the lanes, and how many steps until the next of them has arrived.
-    left: [u32; 4], next: u32, moved: bool, used: usize, steps: u32, coming: V, at_once: V, drive: V,
+    /// Of the lanes, see `Air`; whether any of them still moves, and whether any did.
+    left: [u32; 4], stride: [u32; 4], moves: bool, moved: bool,
+    /// Samples from the last move of any lane to the next, and how many of them are left.
+    gap: u32, next: u32, used: usize, steps: u32, coming: V, at_once: V, drive: V,
 }
 #[inline(always)]
 fn gather(w: &Four, used: usize, mut put: impl FnMut(usize, V), f: impl Fn(&Air) -> &[[f32; 4]; LANES]) {
@@ -105,48 +107,57 @@ fn spread(w: &mut Four, used: usize, get: impl Fn(usize) -> V, f: impl Fn(&mut A
         for (w, row) in w.iter_mut().flatten().zip(rows) { f(&mut w.air)[g] = row.to_array(); }
     }
 }
-fn soonest(left: &[u32; 4]) -> u32 { left.iter().copied().filter(|n| *n > 0).min().unwrap_or(0) }
+/// How many samples until one of the lanes moves.
+fn soonest(left: &[u32; 4], stride: &[u32; 4]) -> u32 { left.iter().zip(stride).filter(|(n, _)| **n > 0).map(|(n, s)| (n - 1) % s + 1).min().unwrap_or(0) }
 impl Tubes {
     fn new(w: &Four) -> Self {
         let used = w.iter().flatten().map(|w| w.air.used).max().unwrap_or(0).min(LANES);
         let left = core::array::from_fn(|l| w[l].as_ref().map_or(0, |w| w.air.left));
-        let (next, zero) = (soonest(&left), V::splat(0.0));
+        let stride = core::array::from_fn(|l| w[l].as_ref().map_or(1, |w| w.air.stride.max(1)));
+        let (moves, next, zero) = (left != [0; 4], soonest(&left, &stride), V::splat(0.0));
         let (mut m, mut step) = ([[zero; 6]; MODES], [[zero; 4]; MODES]);
         gather(w, used, |i, v| m[i][0] = v, |a| &a.gain); gather(w, used, |i, v| m[i][1] = v, |a| &a.loss);
         gather(w, used, |i, v| m[i][2] = v, |a| &a.stiff); gather(w, used, |i, v| m[i][3] = v, |a| &a.out);
         gather(w, used, |i, v| m[i][Y1] = v, |a| &a.y1); gather(w, used, |i, v| m[i][AHEAD] = v, |a| &a.ahead);
-        if next > 0 {
+        if moves {
             let on = V::new(left.map(|n| if n > 0 { 1.0 } else { 0.0 }));
             for k in 0..4 { gather(w, used, |i, v| step[i][k] = V::splat(0.5).less(on, v, zero), |a| &a.step[k]); }
         }
         Self {
-            modes: m, step, left, next, moved: next > 0, used: 4 * used, steps: 0,
+            modes: m, step, left, stride, moves, moved: moves, gap: next, next, used: 4 * used, steps: 0,
             coming: of(w, |w| w.air.coming), at_once: of(w, |w| w.air.at_once), drive: of(w, |w| w.air.drive),
         }
     }
     /// On the way to other modes.
     fn go_on(&mut self, w: &Four) {
-        for (m, s) in self.modes[..self.used].iter_mut().zip(&self.step) { for k in 0..4 { m[k] = m[k] + s[k]; } }
         self.next -= 1;
-        if self.next == 0 {
-            let went = soonest(&self.left);
+        if self.next > 0 { return; }
+        let (mut now, mut later, mut there) = ([0.0f32; 4], false, false);
+        for l in 0..4 {
+            if self.left[l] == 0 { continue; }
+            self.left[l] -= self.gap;
+            if self.left[l] % self.stride[l] == 0 { now[l] = 1.0; there |= self.left[l] == 0; } else { later = true; }
+        }
+        let (half, zero, on) = (V::splat(0.5), V::splat(0.0), V::new(now));
+        for (m, s) in self.modes[..self.used].iter_mut().zip(&self.step) { for k in 0..4 { m[k] = m[k] + if later { half.less(on, s[k], zero) } else { s[k] }; } }
+        if there {
             for l in 0..4 {
-                if self.left[l] == 0 { continue; }
-                self.left[l] -= went;
-                let (0, Some(w)) = (self.left[l], &w[l]) else { continue };
+                if self.left[l] > 0 || now[l] == 0.0 { continue; }
+                let Some(w) = &w[l] else { continue };
                 for (i, (m, s)) in self.modes[..self.used].iter_mut().zip(&mut self.step).enumerate() { for k in 0..4 {
                     let (mut x, mut y) = (m[k].to_array(), s[k].to_array());
                     (x[l], y[l]) = (w.air.goal[k][i / 4][i % 4], 0.0);
                     (m[k], s[k]) = (V::new(x), V::new(y));
                 } }
             }
-            self.next = soonest(&self.left);
+            self.moves = self.left != [0; 4];
         }
+        (self.gap, self.next) = { let n = soonest(&self.left, &self.stride); (n, n) };
         self.at_once = self.modes[..self.used].iter().fold(V::splat(0.0), |a, m| a + m[0]);
     }
     #[inline(always)]
     fn process<const FAR: bool>(&mut self, w: &Four, flow: V) -> (V, V) {
-        if self.next > 0 { self.go_on(w); }
+        if self.moves { self.go_on(w); }
         self.steps += 1;
         // Only the flow can go wrong, so it is enough to look at that, and at what is left after the block.
         let flow = flow.sanitize();
@@ -168,10 +179,8 @@ impl Tubes {
         (self.coming, self.drive) = (sum(coming), flow);
         (sum(here), sum(out))
     }
-    fn back(mut self, w: &mut Four) {
-        let (used, m) = (self.used / 4, &self.modes);
-        let gone = soonest(&self.left) - self.next;
-        for left in &mut self.left { *left = left.saturating_sub(gone); }
+    fn back(self, w: &mut Four) {
+        let (used, m, gone) = (self.used / 4, &self.modes, self.gap - self.next);
         if self.moved {
             spread(w, used, |i| m[i][0], |a| &mut a.gain); spread(w, used, |i| m[i][1], |a| &mut a.loss);
             spread(w, used, |i| m[i][2], |a| &mut a.stiff); spread(w, used, |i| m[i][3], |a| &mut a.out);
@@ -182,7 +191,7 @@ impl Tubes {
             let a = &mut w.air;
             // Only what came after the last change counts for the modes that are gone.
             if a.left == 0 && a.rests > 0 { a.rests = a.rests.saturating_sub(self.steps); if a.rests == 0 { a.used = a.soon; } }
-            a.left = left;
+            a.left = left.saturating_sub(gone);
         }
     }
 }
@@ -306,6 +315,8 @@ fn lips(w: &mut Four, out: &mut [V]) {
     let mut wall: [V; 3] = core::array::from_fn(|i| of(w, |w| w.wall[i])); let [mut h0, mut h1] = [0, 1].map(|i| of(w, |w| w.hp[i]));
     let (astray, faint) = (of(w, |w| w.astray), V::constant(1e-7));
     let (longer, fades, calms) = (dt / V::splat(0.012), one - dt / V::splat(0.1), dt / V::splat(0.0004));
+    // As loud as it will be, or on the way there, see `swelling`.
+    let steady = of(w, |w| (1.8 * (w.loud - 0.95)).exp2_s());
     let (mut seen, mut pressure) = (V::splat(f32::NAN), zero);
     let (c0_3, clips, c4_0, ctau, c0_004, c0_02, c0_9, cmlips, c0_4, c0_92, c1em9, c2_2, c2_0, c0_6) = (V::constant(0.3), V::constant(LIPS), V::constant(4.0), V::constant(TAU as f32), V::constant(0.004), V::constant(0.02), V::constant(0.9), V::constant(-LIPS), V::constant(0.4), V::constant(0.92), V::constant(1e-9), V::constant(2.2), V::constant(2.0), V::constant(0.6));
     // In three passes, so that none waits for another: what the player does, the lips on the tube, and the way to the bell.
@@ -322,7 +333,7 @@ fn lips(w: &mut Four, out: &mut [V]) {
         swings[i] = ctau * p.f_now * ratio * lips_now * (one + p.sway * c0_004 - c0_02 * p.tongue) * dt;
         if faint.less(p.lead, one, zero).sum() > 0.0 { leads[i] = p.lead.less(faint, zero, p.lead * pm * p.sine.of(turn)); }
         if faint.less(p.tongue, one, zero).sum() > 0.0 { tongues[i] = p.tongue.less(faint, zero, p.tongue * c0_9 * pm * p.sine.of(p.age * dt * astray * p.f * ratio)); }
-        if differ(p.loud_now, seen) { seen = p.loud_now; pressure = V::new(seen.to_array().map(|l| (1.8 * (l - 0.95)).exp2_s())); }
+        if differ(p.loud_now, seen) { seen = p.loud_now; pressure = zero.less((seen - p.loud).abs(), swelling(seen), steady); }
         loud[i] = pressure;
         steepest[i] = (front * long_now * pressure).min(limit * c2_2 / p.breath.max(one));
         mays[i] = may * crest_now * p.breath * dt;

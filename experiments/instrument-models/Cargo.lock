@@ -41,12 +41,12 @@ dependencies = [
 name = "instrument-models"
 version = "0.0.0"
 dependencies = [
- "acoustic-guitar-core",
  "pitch-check",
  "plucked-string-core",
  "serde_json",
  "soraoto-plugin-sdk",
  "soraoto-synth",
+ "soraoto-synth-acoustic-guitar",
  "soraoto-synth-instruments",
 ]
 

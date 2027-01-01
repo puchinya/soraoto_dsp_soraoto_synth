@@ -16,7 +16,10 @@ fn main() {
     let table = |name: &str, rows: Vec<[f32; 128]>| format!("pub static {name}: [[f32; 128]; {}] = {rows:?};\n", rows.len());
     let bowed = [violin::Kind::Violin, violin::Kind::Viola, violin::Kind::Cello, violin::Kind::Bass].map(|k| { let mut v = Violin::of(k, rate, false); let x: Vec<f32> = (0..(0.15 * v.rate()) as usize).map(|i| { let y = v.tap_once(if i == 0 { 1.0 } else { 0.0 }); y[0] + y[1] }).collect(); even(&x, v.rate() as f32, 0.6) });
     use plucked::Kind as P;
-    let strings = [P::Harp, P::Harpsichord, P::Koto, P::Shamisen, P::Sitar, P::Clavinet, P::Pizzicato].map(|k| even(&Plucked::tap(k, rate as f32), rate as f32, 0.6));
+    let strings = [P::Harp, P::Harpsichord, P::Koto, P::Shamisen, P::Sitar, P::Clavinet, P::Pizzicato].map(|k| {
+        let of = |deep| even(&Plucked::tap(k, deep, rate as f32), rate as f32, 0.6);
+        let mut keys = of(false); if k == P::Pizzicato { keys[..55].copy_from_slice(&of(true)[..55]); } keys
+    });
     fs::write(format!("{PRODUCT}/src/generated_even.rs"), format!("// Written by `make_tables` in experiments/instrument-models. Do not edit by hand.\n{}{}", table("BOWED", bowed.to_vec()), table("PLUCKED", strings.to_vec()))).unwrap();
     instrument_models::wind::remember();
     let mut out = String::from("# Written by `cargo run --release --bin make_tables` in experiments/instrument-models. Do not edit by hand.\n# Instrument, rate of the model, key, and as bits: how much shorter the tube is (soft, middle, hard), level, lips, least and most breath, steepness (middle, hard).\n");

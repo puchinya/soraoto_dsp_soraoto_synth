@@ -128,7 +128,6 @@ mod imp {
         /// `self + b * c`, rounded twice.
         #[inline(always)]
         pub fn add_mul(self, b: Self, c: Self) -> Self { self + b * c }
-        /// 0 in the lanes that are infinite or not a number, like [`crate::math::sanitize`].
         #[inline(always)]
         pub fn min(self, o: Self) -> Self { self.zip(o, |a, b| if a < b { a } else { b }) }
         #[inline(always)]
@@ -149,6 +148,7 @@ mod imp {
         /// Rows become columns.
         #[inline(always)]
         pub fn turned(v: [Self; 4]) -> [Self; 4] { core::array::from_fn(|i| Self(core::array::from_fn(|j| v[j].0[i]))) }
+        /// 0 in the lanes that are infinite or not a number, like [`crate::math::sanitize`].
         #[inline(always)]
         pub fn sanitize(self) -> Self {
             Self(self.0.map(crate::math::sanitize))
