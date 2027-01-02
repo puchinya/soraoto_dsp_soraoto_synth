@@ -47,9 +47,10 @@
 | 弦の波の増幅 | 弓の弦の波を、1〜5サンプルの長さの道に通す。高い音や低い計算レートで短くなる | どの高さの音も、入れたときより大きくならない | 弓の弦 | `no_way_makes_a_wave_louder` |
 | リードの止まり | 44.1〜192 kHzの6通りで、13の鍵を離す | 2秒後に計算も止まる | アコーディオン、ハーモニカ | `reeds_come_to_rest_at_every_rate` |
 | 極端な曲げ | 全部の鍵を、上下に大きく曲げる | 発散しない | 全音色 | `no_bend_makes_the_sound_run_away` |
-| 処理の区切り | 無作為の演奏を、7、33、100、512サンプルに区切って計算する | 128サンプルの区切りとビットまで同じ | 全音色 | `nothing_played_runs_away_or_stays`、`plays_the_same_after_a_reset_and_in_any_blocks` |
+| 処理の区切り | 無作為の演奏を、7、33、100、512サンプルに区切って計算する。設定をちょうど0にすることも混ぜる | 128サンプルの区切りとビットまで同じ | 全音色、それぞれ10種のうち4つのサンプルレート | `nothing_played_runs_away_or_stays`、`plays_the_same_after_a_reset_and_in_any_blocks` |
 | サンプルレートごとの音程 | 32〜192 kHzの10通りで、代表の1音を鳴らす | 単音の音程と同じ基準 | 単独の音程がある音色。ピチカートと合奏は一括検査で見る | `every_instrument_is_in_tune_at_every_rate`、`keeps_its_pitch_at_odd_rates` |
 | 曲げのクリック | 音程を5 msごとに±1半音の範囲で動かし続ける | 最大の4階差分が、曲げないときの5倍より小さい | 音板以外 | `a_bend_does_not_click` |
+| 設定の切り替えのクリック | 音を伸ばしたまま、ストップ、母音、ビブラートを端から端まで一度に切り替える。0と、44.1、48、96 kHzを含む | 最大の4階差分が、切り替えの前後の大きい方の5倍以内。音の-40 dBより小さい段差は数えない | はじく弦以外（はじく弦には切り替える設定がない） | `a_setting_does_not_click` |
 | 曲げの持ち越し | 曲げた後の、同じ鍵の次の音とスラーの後の音 | 前の曲げが残らない | 全音色 | `a_bend_stays_with_its_note` |
 | 多くの鍵のスラーの戻り | 4つの鍵を重ね、途中の鍵も離しながら戻る | 単音の音程と同じ基準。最後に止まる | 独奏の弦、管、独唱 | `slurs_go_back_through_many_keys` |
 | スラーの戻りの表情 | 戻った音の音量と曲げ | 元の値に戻る | 同上 | `a_slur_back_finds_the_volume_and_the_bend_again` |

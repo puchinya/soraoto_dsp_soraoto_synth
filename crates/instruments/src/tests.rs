@@ -288,8 +288,8 @@ fn nothing_played_runs_away_or_stays() {
         let mut r = plucked_string_core::math::Rng::new(1000 + seed as u64);
         let mut any = |low: f32, high: f32| low + (high - low) * (0.5 + 0.5 * r.next_bipolar());
         let (mut p, mut id, mut now, mut pedal) = (player(f, m, rate), 0u64, settings(f, m), false);
-        // Another that hears the same and is asked for other blocks. Once for each instrument is enough.
-        let mut other = (seed == 0).then(|| player(f, m, rate));
+        // Another that hears the same and is asked for other blocks.
+        let mut other = Some(player(f, m, rate));
         for step in 0..240 {
             if any(0.0, 1.0) < 0.3 {
                 let (low, how) = (any(24.0, 100.0).floor(), match any(0.0, 10.0) as u32 { 0..=2 => crate::player::LEGATO, 3 => crate::player::STACCATO, _ => 0 });
@@ -298,7 +298,7 @@ fn nothing_played_runs_away_or_stays() {
             if any(0.0, 1.0) < 0.2 { let i = id.saturating_sub(any(0.0, 6.0) as u64); both(&mut p, &mut other, |p| p.note_off(i)); }
             if any(0.0, 1.0) < 0.1 { pedal = !pedal; both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             // The first setting of all but the organ is the instrument.
-            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = any(0.0, 2.0); } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
+            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = if any(0.0, 1.0) < 0.3 { 0.0 } else { any(0.0, if f == Singer { 4.0 } else { 2.0 }) }; } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { let (i, x) = (id.saturating_sub(any(0.0, 6.0) as u64), any(low, high)); both(&mut p, &mut other, |p| p.express(i, what, x)); } }
             let n = (0.005 * rate) as usize;
             let x = run(&mut p, n, 128);
@@ -366,6 +366,37 @@ fn reeds_come_to_rest_at_every_rate() {
     });
 }
 
+/// The largest edge: how far a sample lies off the curve through its neighbours.
+fn edge(x: &[f32]) -> f32 { x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 * x[3] + 6.0 * x[2] - 4.0 * x[1] + x[0]).abs())) }
+
+/// A stop, a vowel or a vibrato that is switched from one end to the other, and to nothing, while a note lasts: no sharper edges than the sound
+/// has before or after. An edge 40 dB below the note is not heard.
+#[test]
+fn a_setting_does_not_click() {
+    let cases: Vec<_> = all().into_iter().filter(|(f, _)| *f != PluckedString).flat_map(|(f, m)| {
+        let way: &[(usize, f32)] = match f { PipeOrgan => &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], Singer => &[(1, 1.0), (1, 2.0), (1, 3.0), (1, 4.0), (2, 2.0)], ChromaticPercussion => &[(1, 10.0)], _ => &[(1, 2.0)] };
+        [44_100.0f32, 48_000.0, 96_000.0].into_iter().flat_map(move |rate| way.iter().flat_map(move |&(i, to)| [(0.0, to), (to, 0.0)].map(move |(a, b)| (f, m, rate, i, a, b))))
+    }).collect();
+    let wrong = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(f, m, rate, i, from, to)| {
+        let mut now = settings(f, m); now[i] = from;
+        let mut p = player(f, m, rate);
+        p.set(&now, false);
+        p.note_on(1, key(f, m), 0.7, 0);
+        // Not at a full turn of the fan of a vibraphone, where nothing could be heard.
+        let part = (0.235 * rate) as usize;
+        let loud = peak(&run(&mut p, 3 * part, 128));
+        // The left side without a gap, so that the very moment of the switch is in it.
+        let mut x = run(&mut p, part, 128)[..part].to_vec();
+        now[i] = to; p.set(&now, false);
+        x.extend(&run(&mut p, 2 * part, 128)[..2 * part]);
+        let (before, during, after) = (edge(&x[..part]), edge(&x[part - 4..2 * part]), edge(&x[2 * part..]));
+        if during > 5.0 * before.max(after) && during > 0.01 * loud { wrong.lock().unwrap().push(format!("{f:?} {m} at {rate}, setting {i} from {from} to {to}: {:.1} times", during / before.max(after))); }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// A bend that never rests makes no sharper edges than the note has without it.
 #[test]
 fn a_bend_does_not_click() {
@@ -377,7 +408,7 @@ fn a_bend_does_not_click() {
             run(&mut p, 14_400, 128);
             let mut x = vec![];
             for i in 0..100 { if bent { p.express(1, 1, (i as f32 * 0.35).sin()); } x.extend(run(&mut p, 240, 128)[..240].to_vec()); }
-            x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 * x[3] + 6.0 * x[2] - 4.0 * x[1] + x[0]).abs()))
+            edge(&x)
         };
         let (bent, still) = (sharp(true), sharp(false));
         assert!(bent < 5.0 * still, "{f:?} {m}: {bent} {still}");

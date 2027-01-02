@@ -22,9 +22,9 @@ fn plan(k: Kind) -> Plan {
         ElectricPiano => Plan { ratios: [1.0, 7.1, 19.8, 38.0, 1.0013, 3.2, 0.0, 0.0], t60: 11.0, fall: 0.75, mode_fall: 1.2, mass: 0.016, stiff: 1.6e5, bar_kg: 0.05, at: 0.55, tube: 0.0, knock: 0.12, room: 0.0 },
     }
 }
-pub struct Bar { kind: Kind, rate: f32, y: [V; 2], v: [V; 2], c: [V; 2], s: [V; 2], k_in: [V; 2], w: [V; 2], place: [V; 2], damp: V, damp_to: V, hammer: (f32, f32), mass: f32, stiff: f32, touching: u32, tube: [f32; 2], room: [[f32; 2]; 3], knock: f32, rng: Rng, pub fan_hz: f32, fan: f32, f: f32, gain: f32, loud: f32, flux: f32, pull: u32, pulled: u32, /** How far the tip of a tine swings past the magnet, and how loud that is at its pitch. */ coil: [f32; 2], /** What `plan` says of the tube, the knock and the room. */ tube_part: f32, room_part: f32 }
+pub struct Bar { kind: Kind, rate: f32, y: [V; 2], v: [V; 2], c: [V; 2], s: [V; 2], k_in: [V; 2], w: [V; 2], place: [V; 2], damp: V, damp_to: V, hammer: (f32, f32), mass: f32, stiff: f32, touching: u32, tube: [f32; 2], room: [[f32; 2]; 3], knock: f32, rng: Rng, pub fan_hz: f32, fan: f32, /** How much the fan shuts the tube: it takes some time to start and to come to rest open. Below 0 before the first sound. */ fanned: f32, f: f32, gain: f32, loud: f32, flux: f32, pull: u32, pulled: u32, /** How far the tip of a tine swings past the magnet, and how loud that is at its pitch. */ coil: [f32; 2], /** What `plan` says of the tube, the knock and the room. */ tube_part: f32, room_part: f32 }
 impl Bar {
-    pub fn new(kind: Kind, rate: f32) -> Self { let z = [V::splat(0.0); 2]; Self { kind, rate, y: z, v: z, c: z, s: z, k_in: z, w: z, place: z, damp: V::splat(1.0), damp_to: V::splat(1.0), hammer: (0.0, 0.0), mass: 0.0, stiff: 0.0, touching: 0, tube: [0.0; 2], room: [[0.0; 2]; 3], knock: 0.0, rng: Rng::new(0xba5), fan_hz: 0.0, fan: if kind == ElectricPiano { 1.0 / (1.0 + 0.42 * 0.42) } else { 0.0 }, f: 440.0, gain: 0.0, loud: 0.0, flux: 0.0, pull: 0, pulled: 0, coil: [1.0; 2], tube_part: 0.0, room_part: 0.0 } }
+    pub fn new(kind: Kind, rate: f32) -> Self { let z = [V::splat(0.0); 2]; Self { kind, rate, y: z, v: z, c: z, s: z, k_in: z, w: z, place: z, damp: V::splat(1.0), damp_to: V::splat(1.0), hammer: (0.0, 0.0), mass: 0.0, stiff: 0.0, touching: 0, tube: [0.0; 2], room: [[0.0; 2]; 3], knock: 0.0, rng: Rng::new(0xba5), fan_hz: 0.0, fanned: -1.0, fan: if kind == ElectricPiano { 1.0 / (1.0 + 0.42 * 0.42) } else { 0.0 }, f: 440.0, gain: 0.0, loud: 0.0, flux: 0.0, pull: 0, pulled: 0, coil: [1.0; 2], tube_part: 0.0, room_part: 0.0 } }
     pub fn note(&mut self, midi: f32, vel: f32) {
         let p = plan(self.kind); let f = 440.0 * ((midi - 69.0) / 12.0).exp2_s(); let dt = 1.0 / (4.0 * self.rate);
         self.f = f; self.loud = vel; (self.tube_part, self.room_part, self.coil) = (p.tube, p.room, [(f / 262.0).powf_s(0.55), TAU * f.powf_s(0.9)]);
@@ -92,7 +92,10 @@ impl Bar {
         let g = TAU * self.f / self.rate; let q = 0.05;
         self.tube[0] += g * self.tube[1]; let band = x * q * 2.0 - self.tube[0] - self.tube[1] * q; self.tube[1] += g * band;
         self.fan = (self.fan + self.fan_hz / self.rate).fract();
-        let open = if self.fan_hz > 0.0 { 0.55 + 0.45 * (TAU * self.fan).cos_s() } else { 1.0 };
+        let to = if self.fan_hz > 0.0 { 1.0 } else { 0.0 };
+        if self.fanned != to { let way = to - self.fanned; self.fanned = if self.fanned < 0.0 || way.abs() < 1e-3 { to } else { self.fanned + way * 20.0 / self.rate }; }
+        let turn = if self.fanned == 0.0 { 1.0 } else { 0.55 + 0.45 * (TAU * self.fan).cos_s() };
+        let open = if self.fanned == 1.0 { turn } else { 1.0 - self.fanned * (1.0 - turn) };
         let mut y = x * (0.6 - 0.15 * self.tube_part) + self.tube[1] * self.tube_part * 0.6 * open + knock;
         for (i, (hz, q, a)) in [(230.0, 5.0, 0.5), (610.0, 7.0, 0.35), (1450.0, 6.0, 0.25)].into_iter().enumerate() { let g = TAU * hz / self.rate; let r = &mut self.room[i]; r[0] += g * r[1]; let b = x + knock * 4.0 - r[0] - r[1] / q; r[1] += g * b; y += r[1] * a * self.room_part / q; }
         y

@@ -14,7 +14,7 @@ const SHAPES: [[f32; 16]; 5] = [
 const MOST: usize = 96;
 /// At this rate the losses of one sample were set.
 const SET_AT: f32 = 96000.0;
-pub struct Singers { /** The logarithms of `SHAPES`. */ shapes: [[f32; 16]; 5], rate: f32, /** What is left after one sample at the folds and in the tube, and how quickly the lips, the hiss and the sound outside follow. */ rub: [f32; 2], quick: [f32; 4], /** One singer alone, for checks. */ pub only: Option<usize>, n: usize, right: [V; MOST], left: [V; MOST], k: [V; MOST], k_to: [V; MOST], area0: V, lip: V, last: [V; 2], phase: [f32; 4], tune: [f32; 4], wander: [f32; 4], hz: f32, hz_to: f32, on: bool, breath: f32, loud: f32, t: f32, rng: [Rng; 4], /** Samples from one look at the slow changes to the next, and how loud a grain of noise is at this rate. */ every: u32, grain: f32, /** 1 for each singer. */ sings: V, sine: Sine, vowel: f32, clock: u32, pub vibrato: f32, deep: f32, count: usize, pan: [V; 2], noise: V, noise2: V, nose: [V; 2], air: [[f32; 3]; 2], pub breathy: f32, size: [f32; 4], flow: V, folds: Known }
+pub struct Singers { /** The logarithms of `SHAPES`. */ shapes: [[f32; 16]; 5], rate: f32, /** What is left after one sample at the folds and in the tube, and how quickly the lips, the hiss and the sound outside follow. */ rub: [f32; 2], quick: [f32; 4], /** One singer alone, for checks. */ pub only: Option<usize>, n: usize, right: [V; MOST], left: [V; MOST], k: [V; MOST], k_to: [V; MOST], area0: V, /** Where it glides to. */ area0_to: V, lip: V, last: [V; 2], phase: [f32; 4], tune: [f32; 4], wander: [f32; 4], hz: f32, hz_to: f32, on: bool, breath: f32, loud: f32, t: f32, rng: [Rng; 4], /** Samples from one look at the slow changes to the next, and how loud a grain of noise is at this rate. */ every: u32, grain: f32, /** 1 for each singer. */ sings: V, sine: Sine, vowel: f32, clock: u32, pub vibrato: f32, deep: f32, count: usize, pan: [V; 2], noise: V, noise2: V, nose: [V; 2], air: [[f32; 3]; 2], pub breathy: f32, size: [f32; 4], flow: V, folds: Known }
 impl Singers {
     pub fn new(out_rate: f32, high: bool, count: usize) -> Self {
         let z = V::splat(0.0); let rate = out_rate;
@@ -25,7 +25,7 @@ impl Singers {
         let side = |s: f32| V::new([0, 1, 2, 3].map(|i| if i < count { g * (1.0 + if count > 1 { s * pan[i] } else { 0.0 }) } else { 0.0 }));
         let time = SET_AT / rate; let keep = |k: f32| k.powf_s(time); let quick = |k: f32| 1.0 - (1.0 - k).powf_s(time);
         // The lips hold the wave back by 1.5 samples of 96 kHz, and what they let out is proportional to that: this time has to stay, not the pole.
-        Self { rate, shapes: SHAPES.map(|s| s.map(|x| x.ln_s())), rub: [0.985, keep(0.9985)], quick: [1.0 / (1.0 + 1.5 / time), quick(0.45), quick(0.08), keep(0.985)], only: None, n: n.min(MOST), right: [z; MOST], left: [z; MOST], k: [z; MOST], k_to: [z; MOST], area0: V::splat(0.4), lip: z, last: [z; 2], phase: [0.0, 0.31, 0.62, 0.83], tune: [0, 1, 2, 3].map(|i| if count > 1 { [4.0, -6.0, 9.0, -10.0][i] } else { 0.0 }), wander: [0.0; 4], hz: 0.0, hz_to: 220.0, on: false, breath: 0.0, loud: 0.5, t: 0.0, rng: [1, 2, 3, 4].map(|i| Rng::new(0x77 * i)), every: ((32.0 / time).round() as u32).max(1), grain: (1.0 / time).sqrt(), sings: V::new([0, 1, 2, 3].map(|i| if i < count { 1.0 } else { 0.0 })), sine: Sine::new(), vowel: 0.0, clock: 0, vibrato: 0.5, deep: 0.0, count, pan: [side(1.0), side(-1.0)], noise: z, noise2: z, nose: [z; 2], air: [[0.0; 3]; 2], breathy: 0.15, size: [0; 4].map(|_| if count > 1 { 0.12 * r.next_bipolar() } else { 0.0 }), flow: z, folds: Known::NOTHING }
+        Self { rate, shapes: SHAPES.map(|s| s.map(|x| x.ln_s())), rub: [0.985, keep(0.9985)], quick: [1.0 / (1.0 + 1.5 / time), quick(0.45), quick(0.08), keep(0.985)], only: None, n: n.min(MOST), right: [z; MOST], left: [z; MOST], k: [z; MOST], k_to: [z; MOST], area0: V::splat(0.4), area0_to: V::splat(0.4), lip: z, last: [z; 2], phase: [0.0, 0.31, 0.62, 0.83], tune: [0, 1, 2, 3].map(|i| if count > 1 { [4.0, -6.0, 9.0, -10.0][i] } else { 0.0 }), wander: [0.0; 4], hz: 0.0, hz_to: 220.0, on: false, breath: 0.0, loud: 0.5, t: 0.0, rng: [1, 2, 3, 4].map(|i| Rng::new(0x77 * i)), every: ((32.0 / time).round() as u32).max(1), grain: (1.0 / time).sqrt(), sings: V::new([0, 1, 2, 3].map(|i| if i < count { 1.0 } else { 0.0 })), sine: Sine::new(), vowel: 0.0, clock: 0, vibrato: 0.5, deep: 0.0, count, pan: [side(1.0), side(-1.0)], noise: z, noise2: z, nose: [z; 2], air: [[0.0; 3]; 2], breathy: 0.15, size: [0; 4].map(|_| if count > 1 { 0.12 * r.next_bipolar() } else { 0.0 }), flow: z, folds: Known::NOTHING }
     }
     /// `vowel`: 0 a, 1 o, 2 u, 3 i, 4 e, and between them.
     pub fn note(&mut self, midi: f32, vel: f32, vowel: f32, legato: bool) {
@@ -48,11 +48,11 @@ impl Singers {
             s.exp_s() };
         let mut p: [f32; 4] = core::array::from_fn(|l| area(0.0, l)); let area0 = V::new(p); let mut to = [V::splat(0.0); MOST];
         for (i, k) in to.iter_mut().enumerate().take(self.n - 1) { let q: [f32; 4] = core::array::from_fn(|l| area((i + 1) as f32 / (self.n - 1) as f32, l)); *k = (V::new(p) - V::new(q)) / (V::new(p) + V::new(q)); p = q; }
-        self.area0 = area0; self.k_to[..self.n - 1].copy_from_slice(&to[..self.n - 1]); if now { self.k = self.k_to; }
+        self.area0_to = area0; self.k_to[..self.n - 1].copy_from_slice(&to[..self.n - 1]); if now { self.k = self.k_to; self.area0 = area0; }
     }
     fn step(&mut self) -> [f32; 2] {
         let dt = 1.0 / self.rate; self.t += dt;
-        if self.clock % self.every == 0 { for i in 0..self.n { self.k[i] = self.k[i] + (self.k_to[i] - self.k[i]) * V::splat(0.012); } self.hz += (self.hz_to - self.hz) * 0.018;
+        if self.clock % self.every == 0 { for i in 0..self.n { self.k[i] = self.k[i] + (self.k_to[i] - self.k[i]) * V::splat(0.012); } self.area0 = self.area0 + (self.area0_to - self.area0) * V::splat(0.012); self.hz += (self.hz_to - self.hz) * 0.018;
             for l in 0..4 { self.wander[l] += (self.rng[l].next_bipolar() - self.wander[l]) * 0.004; } }
         self.clock = self.clock.wrapping_add(1).max(1);
         let goal = if self.on { 0.35 + 0.9 * self.loud } else { 0.0 };

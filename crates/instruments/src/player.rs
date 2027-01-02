@@ -173,6 +173,10 @@ pub struct Player {
     under: [Option<Under>; SEATS],
     /// The loudness of each stop of the organ, on its way to the setting.
     stops: [f32; 4],
+    /// Where they were at the look before: in between they move in a straight line.
+    stops_from: [f32; 4],
+    /// The pipes that are computed. Settled only when a note begins and at each look at the seats: the blocks asked for must not matter.
+    blows: [bool; SEATS],
     pedal: bool,
     clock: usize,
 }
@@ -208,7 +212,7 @@ impl Player {
     }
 
     fn build(&mut self) {
-        (self.seats, self.under, self.next, self.clock, self.pedal, self.stops) = ([Seat::FREE; SEATS], [None; SEATS], 0, 0, false, self.settings);
+        (self.seats, self.under, self.next, self.clock, self.pedal, self.stops, self.stops_from, self.blows) = ([Seat::FREE; SEATS], [None; SEATS], 0, 0, false, self.settings, self.settings, [true; SEATS]);
         (self.count, self.ranks) = match self.family {
             SoloStrings => (4, 1), StringSection | FreeReed => (8, 1), Woodwind => (4, 1), OrchestralBrass => if self.model < 4 { (4, 1) } else { (8, 2) },
             PipeOrgan => (6, 4), PluckedString => (plucked::SOUNDING / if self.model == 1 { 2 } else if self.model == 6 { 3 } else { 1 }, 1), ChromaticPercussion => (16, 1), Singer => if self.model == 0 { (4, 1) } else { (8, 1) },
@@ -354,7 +358,7 @@ impl Player {
                 let (kind, step, ..) = self.rank(r);
                 // The smallest pipes of an organ repeat the octave below.
                 let mut pitch = pitch + step; while pitch > 120.0 { pitch -= 12.0; }
-                if let Some(t) = learnt(kind, pitch as f64, rate) { let i = s * self.ranks + r; self.winds()[i].note(&t, velocity as f64, slur); }
+                if let Some(t) = learnt(kind, pitch as f64, rate) { let i = s * self.ranks + r; self.winds()[i].note(&t, velocity as f64, slur); self.blows[i] = true; }
             },
             FreeReed => { let set = if self.model == 0 { ACCORDION } else { HARMONICA }; let bend = self.bend(s); let v = &mut self.reeds()[s]; v.bend = bend; v.note(pitch, velocity, set) }
             PluckedString => self.strings().note(id, pitch, velocity),
@@ -447,7 +451,10 @@ impl Player {
                 ChromaticPercussion => {}
             }
         }
-        if self.family == PipeOrgan { for (a, b) in self.stops.iter_mut().zip(self.settings) { let d = b - *a; *a = if d.abs() < 1e-3 { b } else { *a + 0.1 * d }; } }
+        if self.family == PipeOrgan { self.stops_from = self.stops; for (a, b) in self.stops.iter_mut().zip(self.settings) { let d = b - *a; *a = if d.abs() < 1e-3 { b } else { *a + 0.1 * d }; }
+            // The pipes of a stop that is shut are not blown, once they have fallen silent.
+            for i in 0..self.count * self.ranks { self.blows[i] = self.stops[i % self.ranks].max(self.stops_from[i % self.ranks]) > 0.0 || self.winds()[i].sounds(); }
+        }
     }
 
     /// Up to `CONTROL` samples at the rate of the models.
@@ -476,7 +483,7 @@ impl Player {
             for s in 0..self.count { for r in 0..self.ranks {
                 if !self.seats[s].sounds { continue; }
                 let i = s * self.ranks + r;
-                if (self.family != PipeOrgan || self.stops[r] > 0.0 || self.winds()[i].sounds()) && n < SEATS { who[n] = i as u8; n += 1; }
+                if (self.family != PipeOrgan || self.blows[i]) && n < SEATS { who[n] = i as u8; n += 1; }
             } }
             four::play(self.winds(), &who[..n], left.len(), &mut blown);
         }
@@ -492,9 +499,16 @@ impl Player {
                     let mut ramp = Ramp::new(way, left.len());
                     for r in 0..self.ranks {
                         let (_, _, g, pan) = self.rank(r);
-                        let g = if self.family == PipeOrgan { self.stops[r] } else { g };
-                        // A stop that is shut is not blown.
-                        ramp.add(left, right, &blown[(s * self.ranks + r).min(SEATS - 1)], [g * (1.0 - pan), g * (1.0 + pan)]);
+                        let x = &mut blown[(s * self.ranks + r).min(SEATS - 1)];
+                        let g = if self.family != PipeOrgan { g } else {
+                            let (from, to) = (self.stops_from[r], self.stops[r]);
+                            if from == to { to } else {
+                                let at = self.clock % CONTROL;
+                                for (i, x) in x[..left.len()].iter_mut().enumerate() { *x *= from + (to - from) * ((at + i + 1) as f32 / CONTROL as f32); }
+                                1.0
+                            }
+                        };
+                        ramp.add(left, right, x, [g * (1.0 - pan), g * (1.0 + pan)]);
                     }
                     way = ramp.way;
                 }
