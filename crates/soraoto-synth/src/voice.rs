@@ -1,7 +1,7 @@
 //! One note: oscillators, envelopes, modulation and filter.
 use crate::{
     index as p,
-    patch::{exp2, exp2x4, Patch, Source, Stage, Values},
+    patch::{exp2x4, Patch, Source, Stage, Values},
     tables::{Morph, Tables},
 };
 use soraoto_dsp::{
@@ -10,7 +10,6 @@ use soraoto_dsp::{
     simd::{floor, F32x4},
 };
 use soraoto_synth_grand_piano::GrandPiano;
-use soraoto_synth_physical::{self as physical, Bank, Play, Pluck, Position, Tuning};
 
 /// Level at each side for a sound in the middle, and how far panning moves it.
 const CENTRE: f32 = 0.707_106_78;
@@ -89,10 +88,6 @@ pub struct Voice {
     /// State of the filter, left and right.
     state: [F32x4; 2],
     out: F32x4,
-    /// Physical models: what the instrument remembers, where its string is, and the resonator of the modulation.
-    model: physical::State,
-    string: Position,
-    extra: Bank,
     /// The piano: the noise of the felt, softened twice, and its level.
     felt: [f32; 2],
     hammer_noise: f32,
@@ -166,8 +161,6 @@ struct Modulation {
     pitch: f32,
     cutoff: f32,
     position: [f32; 2],
-    formant: f32,
-    body: f32,
     vibrato: f32,
     amplitude: f32,
     pan: f32,
@@ -200,9 +193,6 @@ impl Voice {
             pan_bias: 0.0,
             state: [zero; 2],
             out: zero,
-            model: physical::State::silent(),
-            string: Position::START,
-            extra: Bank::silent(),
             felt: [0.0; 2],
             hammer_noise: 0.0,
             tail: zero,
@@ -237,11 +227,6 @@ impl Voice {
         }
         (self.a, self.b) = (a.map(F32x4::new), b.map(F32x4::new));
         self.sub = wrap(noise.next() * 0.5 * random);
-    }
-
-    /// Plucks the string of this voice. In a legato phrase, each key does it again.
-    pub fn pluck(&mut self, string: &Pluck, line: &mut [f32], noise: &mut Noise) {
-        self.string = string.pluck(line, 440.0 * exp2((self.glide - 69.0) / 12.0), self.velocity, noise);
     }
 
     /// Where the hammer of this voice strikes and how hard, with its noise as it is set now.
@@ -311,10 +296,8 @@ impl Voice {
                 1 => m.cutoff += x * 4.0,
                 2 => m.position[0] += x * 0.45,
                 3 => m.position[1] += x * 0.45,
-                4 => m.formant += x,
-                5 => m.body += x,
-                6 => m.vibrato += x,
-                7 => m.amplitude += x,
+                4 => m.vibrato += x,
+                5 => m.amplitude += x,
                 _ => m.pan += x,
             }
         }
@@ -323,7 +306,7 @@ impl Voice {
 
     /// The next sample, left and right in the first two lanes. None when the note has ended.
     #[inline(always)]
-    pub fn next(&mut self, s: &mut Shared, line: &mut [f32]) -> Option<F32x4> {
+    pub fn next(&mut self, s: &mut Shared) -> Option<F32x4> {
         let (v, patch) = (s.values, s.patch);
         self.amp.now = patch.amp.next(self.amp.now, &mut self.amp.stage, self.amp.release_from);
         self.filter.now = patch.filter.next(self.filter.now, &mut self.filter.stage, self.filter.release_from);
@@ -353,9 +336,7 @@ impl Voice {
         self.drift = wrap(self.drift + patch.drift_step);
 
         let vibrato = v[p::LFO1_PITCH] / 100.0 + m.vibrato * 0.55;
-        // Several players of a physical model each have a vibrato of their own.
-        let together = if patch.players { 0.0 } else { lfo[0] * vibrato };
-        let bend = together + drift * v[p::VOICE_DRIFT] / 100.0 + m.pitch;
+        let bend = lfo[0] * vibrato + drift * v[p::VOICE_DRIFT] / 100.0 + m.pitch;
         let octaves = v[p::FILTER_ENV_AMOUNT] * self.filter.now * 4.0
             + (self.velocity - 0.5) * v[p::VELOCITY_TO_FILTER] * 2.0
             + pressure * v[p::PRESSURE_TO_FILTER] * 2.0
@@ -374,42 +355,17 @@ impl Voice {
         let spread = v[p::VOICE_PAN_SPREAD];
         let [left, right] = match &patch.source {
             Source::Wavetable => self.wavetables(s, hz, pan + self.pan_bias * spread * 0.38 + ageing * spread * 0.08, [lfo[1], timbre, ageing], sub, &m),
-            source => {
-                let side = match source {
-                    Source::Piano => (((self.glide - 21.0) / 87.0).clamp(0.0, 1.0) - 0.5) * v[p::PIANO_STEREO_WIDTH] * 0.52,
-                    Source::Model(physical::Model::Bowed(_)) => sine_turns_x4(splat(self.lfo[1] + 0.17)).to_array()[0] * (0.012 + 0.032 * own),
-                    _ => 0.0,
-                };
-                let mut x = if let Source::Piano = source {
-                    /// Felt is soft: two poles at this frequency keep its noise from sounding as a click.
-                    const FELT: f32 = core::f32::consts::TAU * 1200.0;
-                    const NOISE: f32 = 5.0e-3;
-                    let share = FELT / (patch.rate + FELT);
-                    self.felt[0] += share * (s.noise.next() - self.felt[0]);
-                    self.felt[1] += share * (self.felt[0] - self.felt[1]);
-                    [blow * self.felt[1] * self.hammer_noise * NOISE; 2]
-                } else {
-                    let step = self.steps(patch, hz, vibrato);
-                    // Breath and bow move with the vibrato, fully from a depth of 12 cents.
-                    let sway = lfo[0] * (vibrato * 8.0).clamp(-1.0, 1.0);
-                    let play = Play { hz, phase: self.a, step, ensemble: &patch.ensemble, age: self.age, velocity: self.velocity, pressure, timbre, formant: m.formant, sway };
-                    let x = match source {
-                        Source::String(string) => [string.next(&mut self.model, line, &mut self.string, &play); 2],
-                        Source::Model(model) => model.next(&mut self.model, &play, s.noise),
-                        _ => [0.0; 2],
-                    };
-                    for (phase, step) in self.a.iter_mut().zip(step).take(patch.groups) {
-                        *phase = wrap4(*phase + step);
-                    }
-                    x
-                };
-                if m.body.abs() > 0.0001 {
-                    let tuning = Tuning::fixed([lerp(145.0, 760.0, (0.5 + 0.5 * m.body).clamp(0.0, 1.0)); 4], [4.0 + m.body.abs() * 9.0; 4], patch.rate);
-                    let more = self.extra.next((x[0] + x[1]) * 0.5, &tuning).to_array()[0] * m.body * 0.3;
-                    x = x.map(|x| x + more);
-                }
+            Source::Piano => {
+                /// Felt is soft: two poles at this frequency keep its noise from sounding as a click.
+                const FELT: f32 = core::f32::consts::TAU * 1200.0;
+                const NOISE: f32 = 5.0e-3;
+                let share = FELT / (patch.rate + FELT);
+                self.felt[0] += share * (s.noise.next() - self.felt[0]);
+                self.felt[1] += share * (self.felt[0] - self.felt[1]);
+                let x = blow * self.felt[1] * self.hammer_noise * NOISE;
+                let side = (((self.glide - 21.0) / 87.0).clamp(0.0, 1.0) - 0.5) * v[p::PIANO_STEREO_WIDTH] * 0.52;
                 let pan = (pan + side + self.pan_bias * spread * 0.28 + ageing * spread * 0.06).clamp(-1.0, 1.0) * PAN;
-                [x[0] * CENTRE * (1.0 - pan), x[1] * CENTRE * (1.0 + pan)]
+                [x * CENTRE * (1.0 - pan), x * CENTRE * (1.0 + pan)]
             }
         };
         let g = sin / cos;
@@ -451,25 +407,6 @@ impl Voice {
         let middle = sub * v[p::SUB_LEVEL] * 0.7071 + noise * v[p::NOISE_LEVEL] * 0.62;
 
         [left + middle, right + middle]
-    }
-
-    /// How far the next sample moves the phase of each player of a physical model. Players drift apart by about half of
-    /// the detuning, each at its own pace.
-    #[inline(always)]
-    fn steps(&self, patch: &Patch, hz: f32, vibrato: f32) -> [F32x4; 2] {
-        if !patch.players {
-            return [splat(hz / patch.rate); 2];
-        }
-        const LANES: [[f32; 4]; 2] = [[0.0, 0.37, 0.71, 0.13], [0.55, 0.88, 0.29, 0.62]];
-        /// Of a semitone, as a share of the frequency.
-        const SEMITONE: f32 = core::f32::consts::LN_2 / 12.0;
-        [0, 1].map(|group| {
-            let lane = F32x4::new(LANES[group]);
-            let own = sine_turns_x4(splat(self.lfo[0]) + lane + (lane - splat(0.4)) * splat(0.7 * self.age));
-            let stray = sine_turns_x4(lane * splat(3.7) + (lane + splat(0.45)) * splat(0.6 * self.age));
-            let bend = own * splat(vibrato) + stray * splat(patch.stray);
-            patch.frequencies(group, hz)[0] / splat(patch.rate) * (splat(1.0) + bend * splat(SEMITONE))
-        }).map(|step| step.max(splat(1e-9)))
     }
 
     /// All unison oscillators, left and right.

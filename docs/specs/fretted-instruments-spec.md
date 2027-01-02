@@ -1,6 +1,6 @@
 # ギターとベースの仲間の仕様
 
-- 対象: Soraoto Synthの音源モデル10〜17。`electric_guitar` `electric_bass` `acoustic_bass` `upright_bass` `ukulele` `mandolin` `twelve_string` `banjo`
+- 対象: Soraoto Synthの音源モデル3〜10。`electric_guitar` `electric_bass` `acoustic_bass` `upright_bass` `ukulele` `mandolin` `twelve_string` `banjo`
 - 位置づけ: [`soraoto-synth-spec.md`](soraoto-synth-spec.md)に付随する規範
 - 設計: [ギターとベースの仲間の設計](../design/fretted-instruments-design.md)
 

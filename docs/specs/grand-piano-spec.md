@@ -3,8 +3,7 @@
 
 # 物理モデル音源 数理仕様書(グランドピアノ)
 
-- 位置づけ: 音源モデル8(`concert_grand`)の規範
-- 関連: [物理モデル音源 数理仕様書](physical-model-spec.md)(ほかの物理モデル)
+- 位置づけ: 音源モデル1(`concert_grand`)の規範
 - 設計: [グランドピアノ設計](../design/grand-piano-design.md)
 
 ## 1. 目的と範囲

@@ -77,38 +77,40 @@ impl Player for Sung {
 }
 
 pub type Made = (Phrase, Box<dyn Player>);
-pub const ALL: [(&str, &str); 41] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("concert_flute", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "クロマチックパーカッション・エレピ"), ("celesta", "クロマチックパーカッション・エレピ"), ("kalimba", "クロマチックパーカッション・エレピ"), ("music_box", "クロマチックパーカッション・エレピ"), ("marimba", "クロマチックパーカッション・エレピ"), ("xylophone", "クロマチックパーカッション・エレピ"), ("vibraphone", "クロマチックパーカッション・エレピ"), ("glockenspiel", "クロマチックパーカッション・エレピ"), ("vocal_ah", "声"), ("choir_aah", "声")];
+pub const ALL: [(&str, &str); 45] = [("violin", "擦弦"), ("viola", "擦弦"), ("cello", "擦弦"), ("contrabass", "擦弦"), ("strings_wide", "擦弦"), ("tremolo_strings", "擦弦"), ("clarinet", "リード"), ("oboe", "リード"), ("bassoon", "リード"), ("alto_sax", "リード"), ("tenor_sax", "リード"), ("sax_warm", "リード"), ("concert_flute", "フルート属"), ("flute_air", "フルート属"), ("piccolo", "フルート属"), ("recorder", "フルート属"), ("shakuhachi", "フルート属"), ("pan_flute", "フルート属"), ("trumpet", "金管"), ("trombone", "金管"), ("french_horn", "金管"), ("tuba", "金管"), ("brass_pop", "金管"), ("accordion", "フリーリード"), ("harmonica", "フリーリード"), ("church_organ", "オルガン"), ("harp_glass", "撥弦"), ("harpsichord", "撥弦"), ("koto", "撥弦"), ("shamisen", "撥弦"), ("sitar", "撥弦"), ("clavinet", "撥弦"), ("pizzicato_strings", "撥弦"), ("ep_keys", "クロマチックパーカッション・エレピ"), ("ep_bell", "クロマチックパーカッション・エレピ"), ("celesta", "クロマチックパーカッション・エレピ"), ("kalimba", "クロマチックパーカッション・エレピ"), ("music_box", "クロマチックパーカッション・エレピ"), ("marimba", "クロマチックパーカッション・エレピ"), ("xylophone", "クロマチックパーカッション・エレピ"), ("vibraphone", "クロマチックパーカッション・エレピ"), ("glockenspiel", "クロマチックパーカッション・エレピ"), ("vocal_ah", "声"), ("choir_aah", "声"), ("choir_ooh", "声")];
 /// The player of a preset with the phrase it is heard in, or with another one.
 pub fn make(name: &str, ask: Option<&Phrase>, r: f64) -> Made {
     let (sung, struck, held) = (|k| ask.cloned().unwrap_or_else(|| sung(k)), |k, c: &[i32]| ask.cloned().unwrap_or_else(|| struck(k, c)), |k, s| ask.cloned().unwrap_or_else(|| held(k, s)));
     let full: &[i32] = &[-12, 0, 4, 7, 12];
     let solo = |k, root, cents| -> Made { let mut v = Violin::of(k, r, false); v.vibrato = if plain() { 0.0 } else { cents }; (sung(root), Box::new(Bowed(vec![(0, v)], false))) };
     let many = |stroke, n: usize| -> Made { (held(55, stroke), Box::new(Bowed((0..n).map(|i| { let mut v = Violin::new(r, true); v.seat(i as u32, 1.0); v.vibrato = 14.0; (0, v) }).collect(), true))) };
+    // As the presets set them.
+    let airy = match name { "sax_warm" => 7.0, "flute_air" => 8.0, _ => 1.0 };
     let wind = |phrase: Phrase, ranks: &[(wind::Kind, i32, f32, f32)], n: usize, sway: f32| -> Made {
         // Every pipe of a kind learns its notes once.
         let learnt: Vec<Wind> = ranks.iter().map(|(k, step, ..)| { let mut w = Wind::new(*k, r); let mut notes: Vec<i32> = phrase.iter().map(|n| n.midi + step).collect(); notes.sort(); notes.dedup(); w.learn(&notes); for t in &w.table { if !t.good { println!("  {name}: {k:?} does not speak well: {}", t.midi); } } w }).collect();
-        let all = (0..n * ranks.len()).map(|i| { let mut w = Wind::new(ranks[i % ranks.len()].0, r); w.table = learnt[i % ranks.len()].table.clone(); w.vibrato = if plain() { 0.0 } else { sway }; (0, 0.0, w) }).collect();
+        let all = (0..n * ranks.len()).map(|i| { let mut w = Wind::new(ranks[i % ranks.len()].0, r); w.table = learnt[i % ranks.len()].table.clone(); w.vibrato = if plain() { 0.0 } else { sway }; w.airy = airy; (0, 0.0, w) }).collect();
         (phrase, Box::new(Blown { all, ranks: ranks.to_vec(), next: 0 }))
     };
     let one = |k, root, sway| wind(sung(root), &[(k, 0, 1.0, 0.0)], 1, sway);
-    let bar = |k, root, fan: f32| -> Made { (struck(root, full), Box::new(Bars((0..16).map(|_| { let mut b = Bar::new(k, r as f32); b.fan_hz = fan; (0, b) }).collect(), 0))) };
+    let bar = |k, root, fan: f32| -> Made { (struck(root, full), Box::new(Bars((0..16).map(|_| { let mut b = Bar::new(k, r as f32); b.fan_hz = fan; b.hard = if name == "ep_bell" { 12.0 } else { 1.0 }; (0, b) }).collect(), 0))) };
     let pluck = |k, root, ranks: &[f32]| -> Made { let mut p = Plucked::new(k, r as f32); p.ranks[..ranks.len()].copy_from_slice(ranks); p.rank_count = ranks.len(); (struck(root, full), Box::new(p)) };
     let reeds = |phrase, mouth, tremble: f32, set| -> Made { (phrase, Box::new(Free((0..8).map(|_| { let mut v = Reeds::new(r as f32, mouth); v.tremble = if plain() { 0.0 } else { tremble }; (0, v) }).collect(), set, 0))) };
     use wind::Kind as W;
     match name {
         "violin" => solo(violin::Kind::Violin, 67, 18.0), "viola" => solo(violin::Kind::Viola, 60, 17.0), "cello" => solo(violin::Kind::Cello, 48, 16.0), "contrabass" => solo(violin::Kind::Bass, 33, 8.0),
         "strings_wide" => many(Stroke::Detache, 8), "tremolo_strings" => many(Stroke::Tremolo, 8),
-        "clarinet" => one(W::Clarinet, 58, 0.0), "oboe" => one(W::Oboe, 67, 0.5), "bassoon" => one(W::Bassoon, 43, 0.2), "alto_sax" => one(W::AltoSax, 58, 0.5), "tenor_sax" => one(W::TenorSax, 50, 0.5),
-        "concert_flute" => one(W::Flute, 67, 0.6), "piccolo" => one(W::Piccolo, 79, 0.4), "recorder" => one(W::Recorder, 74, 0.2), "shakuhachi" => one(W::Shakuhachi, 62, 0.8), "pan_flute" => one(W::PanFlute, 67, 0.5),
+        "clarinet" => one(W::Clarinet, 58, 0.0), "oboe" => one(W::Oboe, 67, 0.5), "bassoon" => one(W::Bassoon, 43, 0.2), "alto_sax" => one(W::AltoSax, 58, 0.5), "tenor_sax" => one(W::TenorSax, 50, 0.5), "sax_warm" => one(W::TenorSax, 50, 0.75),
+        "concert_flute" => one(W::Flute, 67, 0.6), "flute_air" => one(W::Flute, 67, 0.48), "piccolo" => one(W::Piccolo, 79, 0.4), "recorder" => one(W::Recorder, 74, 0.2), "shakuhachi" => one(W::Shakuhachi, 62, 0.8), "pan_flute" => one(W::PanFlute, 67, 0.5),
         "trumpet" => one(W::Trumpet, 60, 0.3), "trombone" => one(W::Trombone, 48, 0.2), "french_horn" => one(W::Horn, 53, 0.0), "tuba" => one(W::Tuba, 34, 0.0),
         "brass_pop" => wind(held(58, Stroke::Detache), &[(W::Trumpet, 0, 0.8, -0.4), (W::Trombone, -12, 0.8, 0.4)], 5, 0.1),
         "accordion" => reeds(held(60, Stroke::Detache), false, 0.0, [(0.0, 1.0), (0.12, 0.8), (-0.10, 0.7), (-12.0, 0.6)]),
         "harmonica" => reeds(sung(67), true, 0.25, [(0.0, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)]),
         "church_organ" => wind(held(55, Stroke::Detache), &[(W::Pipe, 0, 1.0, -0.2), (W::Pipe, 12, 0.6, 0.3), (W::Pipe, 24, 0.3, -0.3), (W::StoppedPipe, -12, 0.9, 0.1)], 6, 0.0),
         "harp_glass" => pluck(plucked::Kind::Harp, 55, &[0.0]), "harpsichord" => pluck(plucked::Kind::Harpsichord, 55, &[0.0, 0.02]), "koto" => pluck(plucked::Kind::Koto, 55, &[0.0]), "shamisen" => pluck(plucked::Kind::Shamisen, 52, &[0.0]), "sitar" => pluck(plucked::Kind::Sitar, 49, &[0.0]), "clavinet" => pluck(plucked::Kind::Clavinet, 48, &[0.0]), "pizzicato_strings" => pluck(plucked::Kind::Pizzicato, 60, &[0.0, 0.05, -0.04]),
-        "ep_keys" => bar(bars::Kind::ElectricPiano, 52, 0.0), "celesta" => bar(bars::Kind::Celesta, 72, 0.0), "kalimba" => bar(bars::Kind::Kalimba, 60, 0.0), "music_box" => bar(bars::Kind::MusicBox, 72, 0.0), "marimba" => bar(bars::Kind::Marimba, 55, 0.0), "xylophone" => bar(bars::Kind::Xylophone, 72, 0.0), "vibraphone" => bar(bars::Kind::Vibraphone, 60, 5.2), "glockenspiel" => bar(bars::Kind::Glockenspiel, 79, 0.0),
+        "ep_keys" | "ep_bell" => bar(bars::Kind::ElectricPiano, 52, 0.0), "celesta" => bar(bars::Kind::Celesta, 72, 0.0), "kalimba" => bar(bars::Kind::Kalimba, 60, 0.0), "music_box" => bar(bars::Kind::MusicBox, 72, 0.0), "marimba" => bar(bars::Kind::Marimba, 55, 0.0), "xylophone" => bar(bars::Kind::Xylophone, 72, 0.0), "vibraphone" => bar(bars::Kind::Vibraphone, 60, 5.2), "glockenspiel" => bar(bars::Kind::Glockenspiel, 79, 0.0),
         "vocal_ah" => (sung(60), Box::new(Sung(vec![(0, { let mut s = Singers::new(r as f32, true, 1); if plain() { s.vibrato = 0.0; } s })], 0.0, 0))),
-        "choir_aah" => (held(55, Stroke::Detache), Box::new(Sung((0..8).map(|_| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.4; (0, s) }).collect(), 0.0, 0))),
+        "choir_aah" | "choir_ooh" => (held(55, Stroke::Detache), Box::new(Sung((0..8).map(|_| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.4; (0, s) }).collect(), if name == "choir_ooh" { 2.0 } else { 0.0 }, 0))),
         _ => panic!("{name}"),
     }
 }
@@ -123,7 +125,7 @@ pub fn parts(name: &str, keys: &[i32], r: f64) -> Vec<(String, f64, Box<dyn Play
         "church_organ" => vec![blown(W::Pipe, 0), blown(W::Pipe, 12), blown(W::Pipe, 24), blown(W::StoppedPipe, -12)],
         "accordion" => [0.0, 0.12, -0.10, -12.0].into_iter().enumerate().map(|(i, step)| (format!("reed {i}"), step as f64, Box::new(Free(vec![(0, Reeds::new(r as f32, false))], [(step, 1.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], 0)) as Box<dyn Player>)).collect(),
         "pizzicato_strings" => Plucked::new(plucked::Kind::Pizzicato, r as f32).ranks.into_iter().enumerate().map(|(who, off)| { let mut p = Plucked::new(plucked::Kind::Pizzicato, r as f32); p.ranks[0] = off; p.rank_count = 1; (format!("player {who}"), off as f64, Box::new(p) as Box<dyn Player>) }).collect(),
-        "choir_aah" => (0..4).map(|who| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.0; s.only = Some(who); (format!("singer {who}"), s.off_by(who) as f64 / 100.0, Box::new(Sung(vec![(0, s)], 0.0, 0)) as Box<dyn Player>) }).collect(),
+        "choir_aah" | "choir_ooh" => (0..4).map(|who| { let mut s = Singers::new(r as f32, true, 4); s.vibrato = 0.0; s.only = Some(who); (format!("singer {who}"), s.off_by(who) as f64 / 100.0, Box::new(Sung(vec![(0, s)], if name == "choir_ooh" { 2.0 } else { 0.0 }, 0)) as Box<dyn Player>) }).collect(),
         _ => vec![],
     }
 }

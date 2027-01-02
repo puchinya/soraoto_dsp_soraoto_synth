@@ -7,6 +7,8 @@ pub mod four;
 
 /// Lips stand a little open at rest: the breath opens them further.
 const LIPS: f32 = 0.2;
+/// How loud the air that slips past the lips of a reed player is beside the sound of the tube.
+const LEAK: f32 = 0.5;
 
 /// How a note is played on one instrument: the tube, and what the player found by practice.
 #[derive(Copy, Clone, Debug)]
@@ -31,7 +33,7 @@ pub struct Wind {
     x: f32, v: f32, noise: [f32; 3], delay: [f32; 8192], pos: usize, last: [f32; 4],
     hp: [f32; 4], tongue: f32,
     over: bool, ratio: f64, /** What the player bends the note by. */ bend: f64, now: Learnt, given: [Mode; MODES],
-    pub vibrato: f32, pub vibrato_hz: f32, phase: f32, at: usize, lips: f32, force: f32, kick: f32, level: f32, now_level: f32,
+    pub vibrato: f32, pub vibrato_hz: f32, /** How much of the breath turns into noise, as a factor of what is usual. The burst when the tongue lets go stays as it is. */ pub airy: f32, phase: f32, at: usize, lips: f32, force: f32, kick: f32, level: f32, now_level: f32,
     /// What changes at a note and must not jump: loudness, pitch of the player's end, samples in which the old modes die, the last sample and what is left of it.
     loud_now: f32, f_now: f32, dying: u32, was: [f32; 2], gap: [f32; 2], begins: bool,
     /// A jet: how steeply it goes from inside to outside when blown softly, how much more when blown hard, and how far it is set off the edge.
@@ -58,6 +60,7 @@ impl Wind {
         self.known = [Known::NOTHING; 2];
         self.air = Air::new(); self.half = Half::new(); self.rng = Rng::new(0x3e1d); self.next_note = None;
         (self.f, self.f_now, self.was_hz, self.ratio, self.bend) = (440.0, 440.0, 440.0, 1.0, 1.0);
+        self.airy = 1.0;
         (self.vibrato_hz, self.lips, self.lips_now, self.force, self.level, self.now_level) = (5.2, 0.84, 0.84, 0.5, 1.0, 1.0);
         (self.edge, self.slur) = ([1.2, 2.0, 0.3], way_to_slur(kind));
         (self.long, self.long_now, self.calm, self.crest, self.crest_now, self.astray) = (1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
@@ -198,7 +201,7 @@ impl Wind {
         self.tongue *= 1.0 - dt / if p.way == Way::Lips { 0.045 } else { 0.018 };
         match p.way {
             Way::Reed => {
-                let gamma = self.breath * (1.0 + p.noise as f32 * hiss * (1.0 + 4.0 * self.tongue) + self.noise[2] * 0.6);
+                let gamma = self.breath * (1.0 + p.noise as f32 * hiss * (self.airy.min(1.0) + 4.0 * self.tongue) + self.noise[2] * 0.6);
                 // A push at the pitch of the note leads the attack, or it would start in another register now and then.
                 // So small a push would not change the number any more.
                 let push = (0.8 * self.tongue + self.lead) * self.breath; let gamma = if push.abs() < 1e-8 * gamma.abs() { gamma } else { gamma + push * (t * (self.f * self.ratio * TAU) as f32).sin_s() };
@@ -217,7 +220,8 @@ impl Wind {
                 self.v += w * push; self.x += w * self.v;
                 // Against the mouthpiece it stops.
                 if self.x < -1.05 { self.x = -1.05; self.v *= -0.1; }
-                out * (0.25 + 0.75 * self.loud_now)
+                // Air that slips past the lips is heard outside and does not stir the tube.
+                (out + p.noise as f32 * hiss * (self.airy - 1.0).max(0.0) * self.breath * LEAK) * (0.25 + 0.75 * self.loud_now)
             }
             Way::Jet => {
                 let blow = self.breath * (1.0 + self.puff) * (0.75 + 0.35 * self.force) * (1.0 + 0.03 * self.noise[2] * 20.0) * self.held();
@@ -233,7 +237,7 @@ impl Wind {
                 let whole = lag as usize; let part = lag - whole as f32;
                 let at = |d: usize| self.delay[self.pos.wrapping_sub(d) & 8191];
                 let eta = at(whole) + (at(whole + 1) - at(whole)) * part;
-                let eta = eta + p.noise as f32 * hiss * (4.0 + 6.0 * self.tongue);
+                let eta = eta + p.noise as f32 * hiss * (4.0 * self.airy.min(1.0) + 6.0 * self.tongue);
                 self.last[1] += (eta - self.last[1]) * k; self.last[2] += (self.last[1] - self.last[2]) * k; let eta = self.last[2];
                 let [soft, hard, off] = self.edge;
                 let drive = soft + hard * self.force + 0.8 * self.tongue + self.lead;
@@ -247,7 +251,7 @@ impl Wind {
                 self.delay[self.pos & 8191] = v.0; self.pos = self.pos.wrapping_add(1);
                 // The air swallows and scatters what is far above the cutoff of the holes.
                 let k = self.fixed.mouth;
-                self.hp[2] += (v.1 + hiss * p.noise as f32 * blow * 0.5 - self.hp[2]) * k; self.hp[3] += (self.hp[2] - self.hp[3]) * k;
+                self.hp[2] += (v.1 + hiss * (p.noise as f32 * self.airy) * blow * 0.5 - self.hp[2]) * k; self.hp[3] += (self.hp[2] - self.hp[3]) * k;
                 self.hp[3] * (0.35 + 0.65 * self.loud_now)
             }
             Way::Lips => {

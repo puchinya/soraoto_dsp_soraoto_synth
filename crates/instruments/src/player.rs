@@ -20,7 +20,7 @@ impl Family {
     }
     /// How many settings it has.
     pub const fn params(self) -> usize {
-        match self { PipeOrgan => 4, PluckedString => 1, Singer => 3, _ => 2 }
+        match self { PipeOrgan => 4, PluckedString => 1, Woodwind | ChromaticPercussion | Singer => 3, _ => 2 }
     }
     /// Its models run at the rate of the output, and no faster.
     const fn slow(self) -> bool { matches!(self, PipeOrgan | Singer) }
@@ -256,10 +256,10 @@ impl Player {
         match self.family {
             SoloStrings => self.violins()[0].vibrato = STRINGS[model].1 * much as f64,
             StringSection => for v in self.violins() { v.vibrato = 14.0 * much as f64; },
-            Woodwind => for w in self.winds() { w.vibrato = WOODS[model].1 * much; },
+            Woodwind => { let airy = self.settings[2].clamp(0.0, 10.0); for w in self.winds() { (w.vibrato, w.airy) = (WOODS[model].1 * much, airy); } }
             OrchestralBrass => { let usual = if model == 4 { 0.1 } else { BRASS[model].1 }; for w in self.winds() { w.vibrato = usual * much; } }
             FreeReed => for v in self.reeds() { v.tremble = if model == 1 { 0.25 * much } else { 0.0 }; },
-            ChromaticPercussion => for b in self.bars() { b.fan_hz = if model == 2 { much } else { 0.0 }; },
+            ChromaticPercussion => { let hard = self.settings[2].clamp(0.0625, 16.0); for b in self.bars() { (b.fan_hz, b.hard) = (if model == 2 { much } else { 0.0 }, hard); } }
             Singer => { let much = self.settings[2]; for v in self.singers() { v.vibrato = if model == 0 { 0.5 } else { 0.4 } * much; } }
             PipeOrgan | PluckedString => {}
         }

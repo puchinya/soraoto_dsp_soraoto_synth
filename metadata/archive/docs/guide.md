@@ -32,13 +32,6 @@ Write notes in the range that the real instrument has; far outside it the sound 
 | Model | Sound | Its parameters |
 |---|---|---|
 | `wavetable` | synthesizer: basses, leads, pads, effects | `osc_`, `unison_`, `sub_`, `noise_`, `fm_`, `ring_mix`, `hard_sync`, `phase_distortion`, `pulse_width` |
-| `pluck` | light plucked string for synthetic plucks | `pluck_` |
-| `tine` | bell-like electric piano | `tine_` |
-| `bowed` | light bowed string for pads | `bow_` |
-| `flute` | light flute | `flute_` |
-| `reed` | light reed | `reed_` |
-| `brass` | light brass | `brass_` |
-| `vocal` | light voice | `vocal_` |
 | `concert_grand` | grand piano | `piano_` |
 | `acoustic_guitar` | acoustic guitar with steel or nylon strings | `guitar_` |
 | `electric_guitar` | electric guitar without an amplifier | `electric_guitar_` |
@@ -59,14 +52,7 @@ Write notes in the range that the real instrument has; far outside it the sound 
 | `chromatic_percussion` | marimba, xylophone, vibraphone, glockenspiel, celesta, music box, kalimba, electric piano | `chromatic_percussion_` |
 | `singer` | one singer or a choir | `singer_` |
 
-Envelopes, filter, LFOs, pan, chorus and saturation work for the models from `wavetable` to `vocal`. The models from `concert_grand` on (piano, guitars, basses, orchestral instruments, organ, percussion, singers) take their own parameters, `chorus_`, `saturation`, `output_width` and `master_gain`. `electric_guitar` and `electric_bass` also take `filter_mode`, `filter_cutoff` and `filter_resonance`, for the whole instrument.
-
-In `bowed`, `flute`, `reed`, `brass` and `vocal`:
-
-- `unison_voices` is the number of players or singers: 1 is a soloist, 5 to 8 a section or a choir. Each has a vibrato of its own.
-- `unison_detune` and `stereo_spread` set how far apart they are.
-- Hard notes are brighter, not only louder.
-- The pressure of a note changes brightness and loudness, except in `vocal`. The timbre of a note changes the brightness, and in `vocal` the vowel.
+Envelopes, filter, LFOs, pan, chorus and saturation work for `wavetable`. The other models (piano, guitars, basses, orchestral instruments, organ, percussion, singers) take their own parameters, `chorus_`, `saturation`, `output_width` and `master_gain`. `electric_guitar` and `electric_bass` also take `filter_mode`, `filter_cutoff` and `filter_resonance`, for the whole instrument.
 
 ## Guitars, basses and their relatives
 
@@ -91,6 +77,7 @@ The models from `solo_strings` to `singer` compute the strings, tubes, reeds, ba
 - The pressure of a note swells a note that is held. Its volume fades it.
 - The sustain pedal holds sections, organ, accordion, plucked strings and percussion, but not solo strings, winds and singers.
 - `singer_vowel` moves the mouth while a note is held. The `_vibrato` parameters are factors: 0 none, 1 usual, 2 twice as much.
+- `woodwind_breath` sets how much air is heard beside the tone: 1 usual, about 8 breathy. The pitch and the tone stay as they are. `chromatic_percussion_hardness` sets the mallets or hammers: below 1 softer and darker, above 1 harder with more of the bell, from the next note on. The music box and the kalimba are plucked and do not change.
 - There is no envelope and no filter. For another attack change the velocity; for a darker tone put `EQ` after it.
 
 ## Which parameter for which wish

@@ -4,7 +4,7 @@
 ![Rust](https://img.shields.io/badge/Rust-no__std-orange?logo=rust)
 ![WebAssembly](https://img.shields.io/badge/WebAssembly-simd128-654FF0?logo=webassembly&logoColor=white)
 
-[soraotoDSL](https://github.com/puchinya/soraoto_dsl) 向けの総合音源プラグインです。ウェーブテーブルのシンセサイザーから、グランドピアノ、ギター、ベース、管弦楽器、歌声まで、27種類の音源モデルを1つにまとめています。
+[soraotoDSL](https://github.com/puchinya/soraoto_dsl) 向けの総合音源プラグインです。ウェーブテーブルのシンセサイザーから、グランドピアノ、ギター、ベース、管弦楽器、歌声まで、20種類の音源モデルを1つにまとめています。
 
 録音サンプルは使わず、すべての音を計算で合成します。
 
@@ -31,7 +31,6 @@
 | 管楽器 | `woodwind` `orchestral_brass` `pipe_organ` `free_reed` |
 | 鍵盤打楽器 | `chromatic_percussion` |
 | 声 | `singer` |
-| 軽い物理モデル | `pluck` `tine` `bowed` `flute` `reed` `brass` `vocal` |
 
 ## インストール
 

@@ -38,7 +38,7 @@ Soraoto Synth固有の動作を定める。Pluginの識別、ライフサイク�
 
 ## 4. 音源モデル
 
-`engine_model`で27種類から1つを選ぶ。既定は`wavetable`とする。一覧と役割は[音源モデル仕様](engine-models-spec.md)、物理モデルの数式は[物理モデル音源 数理仕様書](physical-model-spec.md)、[グランドピアノ仕様](grand-piano-spec.md)、[アコースティックギター仕様](acoustic-guitar-spec.md)、[ギターとベースの仲間の仕様](fretted-instruments-spec.md)、[弦、管、声、鍵盤打楽器の仕様](orchestral-instruments-spec.md)が定める。
+`engine_model`で20種類から1つを選ぶ。既定は`wavetable`とする。一覧と役割は[音源モデル仕様](engine-models-spec.md)、物理モデルの仕様は[グランドピアノ仕様](grand-piano-spec.md)、[アコースティックギター仕様](acoustic-guitar-spec.md)、[ギターとベースの仲間の仕様](fretted-instruments-spec.md)、[弦、管、声、鍵盤打楽器の仕様](orchestral-instruments-spec.md)が定める。
 
 名前は音源の種類を表し、実際の楽器と同じ波形を約束しない。値を追加、削除、転用するには、要件と設計のレビューを要する。
 

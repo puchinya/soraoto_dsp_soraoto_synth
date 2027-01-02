@@ -251,6 +251,7 @@ impl Player {
 fn jets(w: &mut Four, out: &mut [V]) {
     let (mut p, mut air) = (Player::new(w, false), Tubes::new(w));
     let (one, half, zero, dt, tau) = (V::constant(1.0), V::constant(0.5), V::splat(0.0), p.dt, V::splat(-TAU as f32));
+    let airy = of(w, |w| w.airy);
     let (ratio, rate, lips, force, kick, noise) = (of(w, |w| w.ratio as f32), of(w, |w| w.rate as f32), of(w, |w| w.lips), of(w, |w| w.force), of(w, |w| w.kick), of(w, |w| w.plan.noise as f32));
     let (strong, slow, mouth) = (V::splat(0.75) + V::splat(0.35) * force, V::splat(1.6) + V::splat(1.6) * force, of(w, |w| w.fixed.mouth));
     let (steep, off) = (of(w, |w| w.edge[0]) + of(w, |w| w.edge[1]) * force, of(w, |w| w.edge[2]));
@@ -291,11 +292,11 @@ fn jets(w: &mut Four, out: &mut [V]) {
         for ((w, d), (a, b)) in w.iter().flatten().zip(whole.to_array()).zip(a.iter_mut().zip(&mut b)) { let at = w.pos.wrapping_add(k).wrapping_sub(d as usize); (*a, *b) = (w.delay[at & 8191], w.delay[at.wrapping_sub(1) & 8191]); }
         let (a, b) = (V::new(a), V::new(b));
         let eta = a + (b - a) * (lag - whole);
-        let eta = eta + noise * p.hiss * (c4_0 + c6_0 * p.tongue);
+        let eta = eta + noise * p.hiss * (c4_0 * airy.min(one) + c6_0 * p.tongue);
         l1 = l1 + (eta - l1) * quick; l2 = l2 + (l1 - l2) * quick;
         let drive = steep + c0_8 * p.tongue + p.lead;
         jet[k] = c1_5 * (zero - tanh.of(drive * l2 * c1_6 + off) * blow);
-        blown[k] = p.hiss * noise * blow * half; heard[k] = c0_35 + c0_65 * p.loud_now;
+        blown[k] = p.hiss * (noise * airy) * blow * half; heard[k] = c0_35 + c0_65 * p.loud_now;
     }
     tube(w, &mut out[ready..], &jet, &blown, &heard);
     to(w, l1, |w| &mut w.last[1]); to(w, l2, |w| &mut w.last[2]); to(w, h2, |w| &mut w.hp[2]); to(w, h3, |w| &mut w.hp[3]);

@@ -8,7 +8,6 @@
 - 全音源モデルの設計: [`engine-models-design.md`](engine-models-design.md)
 - アコースティックギターの設計: [`acoustic-guitar-design.md`](acoustic-guitar-design.md)
 - ギターとベースの仲間の設計: [`fretted-instruments-design.md`](fretted-instruments-design.md)
-- 物理モデルの設計: [`physical-model-design.md`](physical-model-design.md)
 
 ## 1. 範囲と決定
 

@@ -16,7 +16,6 @@ soraoto-synth-acoustic-guitar = { path = "../acoustic-guitar" }
 soraoto-synth-fretted = { path = "../fretted" }
 soraoto-synth-grand-piano = { path = "../grand-piano" }
 soraoto-synth-instruments = { path = "../instruments" }
-soraoto-synth-physical = { path = "../physical" }
 
 [dev-dependencies]
 soraoto-plugin-sdk = { workspace = true, features = ["testing"] }

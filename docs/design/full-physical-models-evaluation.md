@@ -1,6 +1,6 @@
 # 本格物理モデルの評価
 
-プラグインに組み込んだ41音色の、評価の項目、結果、不合格の内容を残す。評価したのは`tests/plugin/sounds.json`に記録した音と同じ計算の音で、日付は2027-01-02である。
+プラグインに組み込んだ45音色の、評価の項目、結果、不合格の内容を残す。評価したのは`tests/plugin/sounds.json`に記録した音と同じ計算の音で、日付は2027-01-02である。
 基準の正式な定義は[音の検査の設計](sound-checks-design.md)、残る不合格の仕組みの説明は[設計と検討の記録](full-physical-models-design.md)にある。
 音や検査を変えたら、検査をかけ直し、この文書の3つの表と結果の詳細を書き換える。
 
@@ -27,13 +27,13 @@
 
 | 項目 | 結果 |
 | --- | --- |
-| 数値の破綻、全音の発音 | PASS（41音色） |
+| 数値の破綻、全音の発音 | PASS（45音色） |
 | 44.1、48、96 kHzでの音程 | PASS（1音ずつ鳴らす音色） |
-| 2回の演奏のビット一致 | PASS（41音色） |
-| wasmとネイティブのビット一致、SIMD | PASS（15種の音と、製品の41音色） |
+| 2回の演奏のビット一致 | PASS（45音色） |
+| wasmとネイティブのビット一致、SIMD | PASS（15種の音と、製品の45音色） |
 | 強く吹くほど明るい（トランペット、トロンボーン、ホルン、チューバ） | PASS |
-| 音色、本物らしさ、弾き心地 | PASS（所有者が2027-01-02に全41音色を「問題なし」と判定。音源は`f71540f`） |
-| 音量（-24 LUFS ±0.5、ピーク-6 dBFS以下） | PASS（製品の41プリセット。音源モデルの既定値でもPASS） |
+| 音色、本物らしさ、弾き心地 | PASS（所有者が2027-01-02に全41音色を「問題なし」と判定。音源は`f71540f`）。後から足した`sax_warm`、`flute_air`、`ep_bell`、`choir_ooh`も同日に「問題なし」と判定 |
+| 音量（-24 LUFS ±0.5、ピーク-6 dBFS以下） | PASS（製品の全103プリセット。音源モデルの既定値でもPASS） |
 
 ### 1.1 演奏への耐性
 
@@ -49,6 +49,7 @@
 | 極端な曲げ | 全部の鍵を、上下に大きく曲げる | 発散しない | 全音色 | `no_bend_makes_the_sound_run_away` |
 | 処理の区切り | 無作為の演奏を、7、33、100、512サンプルに区切って計算する。設定をちょうど0にすることも混ぜる | 128サンプルの区切りとビットまで同じ | 全音色、それぞれ10種のうち4つのサンプルレート | `nothing_played_runs_away_or_stays`、`plays_the_same_after_a_reset_and_in_any_blocks` |
 | サンプルレートごとの音程 | 32〜192 kHzの10通りで、代表の1音を鳴らす | 単音の音程と同じ基準 | 単独の音程がある音色。ピチカートと合奏は一括検査で見る | `every_instrument_is_in_tune_at_every_rate`、`keeps_its_pitch_at_odd_rates` |
+| 息の音の量 | 弱く吹いた低い音を、息の音を8倍にして鳴らす | 音程の差が5セント以内 | 木管の10種、3音ずつ | `more_breath_does_not_bend_a_note` |
 | 曲げのクリック | 音程を5 msごとに±1半音の範囲で動かし続ける | 最大の4階差分が、曲げないときの5倍より小さい | 音板以外 | `a_bend_does_not_click` |
 | 設定の切り替えのクリック | 音を伸ばしたまま、ストップ、母音、ビブラートを端から端まで一度に切り替える。0と、44.1、48、96 kHzを含む | 最大の4階差分が、切り替えの前後の大きい方の5倍以内。音の-40 dBより小さい段差は数えない | はじく弦以外（はじく弦には切り替える設定がない） | `a_setting_does_not_click` |
 | 長く伸ばした音 | 1つの音を60秒伸ばし、2秒後、30秒後、60秒後を比べる | 音量の差が1.5 dB、音程の差が5セント、ビブラートの速さの差が毎秒0.35回より小さい。揺れの深さは0.67〜1.5倍。3セントと0.1 dBより小さい揺れはビブラートとみなさないが、後からその1.5倍を超えて揺れ始めれば不合格。奏者が複数の音色は音量だけを見る | 弓の弦、管、オルガン、リード、声 | `a_long_note_stays_as_it_is`。見つけられることは`a_change_of_a_long_note_is_noticed`が確かめる |
@@ -64,7 +65,7 @@
 
 ## 2. 結果
 
-一括検査は41音色のうち23が合格した。負荷は一括検査に含まない。
+一括検査は45音色のうち25が合格した。負荷は一括検査に含まない。`sax_warm`、`flute_air`、`ep_bell`、`choir_ooh`の負荷は測っておらず、同じ計算をする元の音色の値を載せた。
 数は不合格の件数、「—」は対象外、「例外」は理由を書いて認めた超過があることを表す。負荷は6音の和音の重さの、`acoustic_guitar`に対する比で、太字は不合格である。
 
 | 音色 | 一括検査 | ノイズ | 単音の音程 | 曲中の音程 | スラーの音程 | 落ち込み | 跳ね上がり | クリック | 弾き直し | 離鍵のクリック | 音量の粒 | 強弱 | 離鍵後 | 負荷 |
@@ -80,7 +81,9 @@
 | ファゴット（`bassoon`） | FAIL | PASS（例外） | FAIL 2 | PASS | FAIL 1 | FAIL 2 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.53 |
 | アルトサックス（`alto_sax`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.52 |
 | テナーサックス（`tenor_sax`） | FAIL | PASS（例外） | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.50 |
+| 温かいサックス（`sax_warm`） | FAIL | PASS | PASS | PASS | FAIL 3 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.50 |
 | フルート（`concert_flute`） | FAIL | PASS | PASS | PASS | PASS | FAIL 11 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.31 |
+| 息っぽいフルート（`flute_air`） | FAIL | PASS | PASS | PASS | PASS | FAIL 11 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.31 |
 | ピッコロ（`piccolo`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.29 |
 | リコーダー（`recorder`） | FAIL | PASS | PASS | PASS | FAIL 1 | FAIL 70 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.29 |
 | 尺八（`shakuhachi`） | FAIL | PASS | PASS | PASS | PASS | FAIL 24 | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.29 |
@@ -101,6 +104,7 @@
 | クラビネット（`clavinet`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.27 |
 | ピチカート（`pizzicato_strings`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.49 |
 | エレピ（`ep_keys`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.19 |
+| 鐘の響きのエレピ（`ep_bell`） | PASS | PASS | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.19 |
 | チェレスタ（`celesta`） | PASS | PASS（例外） | PASS | PASS | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.22 |
 | カリンバ（`kalimba`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
 | オルゴール（`music_box`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
@@ -110,6 +114,7 @@
 | グロッケンシュピール（`glockenspiel`） | PASS | PASS（例外） | PASS | — | — | — | — | — | — | PASS | PASS | PASS | — | 0.22 |
 | 独唱（`vocal_ah`） | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | PASS | 0.37 |
 | 合唱（`choir_aah`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.55 |
+| 合唱のウー（`choir_ooh`） | PASS | PASS | PASS | — | — | — | — | — | — | PASS | PASS | PASS | PASS | 0.55 |
 
 - スラーは、音域内の全部の組み合わせを、3つの強さと2つの始め方で弾いた。1本のスラーが2つの項目で不合格になることがある。
 - トレモロの単音の音程は、奏者4人を1人ずつ、3半音おきに3つの強さで弾いた228音のうちの75音である。
@@ -132,6 +137,8 @@
 | `oboe` | 57。弱いD♯6とE6で倍音が定まらない | E6を強く吹くと-15セント。音の変わり目に波高率20.5の1か所 |
 | `bassoon` | 3。弱くF♯2、G2へ下りると-10〜-11 dB、G♯2→E2が+12セント | G♯2のタンギングで、1オクターブ上が出ることがある |
 | `tenor_sax` | 3。C♯4→C♯3が+12〜16セントなど | なし |
+| `sax_warm` | 3。`tenor_sax`と同じ所 | なし |
+| `flute_air` | 11。`concert_flute`と同じ所 | なし |
 | `concert_flute` | 11。1オクターブ下りると-10〜-11 dB | なし |
 | `recorder` | 71。1オクターブ前後の跳躍で、多くは-10〜-14 dB | なし |
 | `shakuhachi` | 24。1オクターブ下りると-10〜-14 dB | なし |

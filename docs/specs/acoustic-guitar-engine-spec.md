@@ -1,6 +1,6 @@
 # アコースティックギターの音源仕様書
 
-- **対象**: `acoustic-guitar-core`（音源モデル9 `acoustic_guitar`）
+- **対象**: `acoustic-guitar-core`（音源モデル2 `acoustic_guitar`）
 - **関連文書**: [Soraoto Synthの中での動作](acoustic-guitar-spec.md) / [物理モデル・数理仕様書](acoustic-guitar-model-spec.md) / [作り込みの範囲](acoustic-guitar-scope-spec.md) / [撥弦楽器の設計](../design/plucked-string-design.md)
 
 音源そのものの機能、パラメータ、イベント、検証基準を定義する。Soraoto Synthでは、パラメータ名の前に`guitar_`が付く。範囲と既定値の正本は[descriptor.json](../../metadata/descriptor.json)である。

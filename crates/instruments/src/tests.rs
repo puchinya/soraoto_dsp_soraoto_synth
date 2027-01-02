@@ -5,7 +5,7 @@ const RATE: f32 = 48_000.0;
 /// The settings as they come, with the instrument in the first one.
 fn settings(f: Family, model: usize) -> Vec<f32> {
     let m = model as f32;
-    match f { PipeOrgan => vec![1.0, 0.6, 0.3, 0.9], PluckedString => vec![m], ChromaticPercussion => vec![m, 5.2], Singer => vec![m, 0.0, 1.0], _ => vec![m, 1.0] }
+    match f { PipeOrgan => vec![1.0, 0.6, 0.3, 0.9], PluckedString => vec![m], ChromaticPercussion => vec![m, 5.2, 1.0], Woodwind => vec![m, 1.0, 1.0], Singer => vec![m, 0.0, 1.0], _ => vec![m, 1.0] }
 }
 fn player(f: Family, model: usize, rate: f32) -> Box<Player> {
     // SAFETY: the player lives in zeroed memory.
@@ -298,7 +298,7 @@ fn nothing_played_runs_away_or_stays() {
             if any(0.0, 1.0) < 0.2 { let i = id.saturating_sub(any(0.0, 6.0) as u64); both(&mut p, &mut other, |p| p.note_off(i)); }
             if any(0.0, 1.0) < 0.1 { pedal = !pedal; both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             // The first setting of all but the organ is the instrument.
-            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = if any(0.0, 1.0) < 0.3 { 0.0 } else { any(0.0, if f == Singer { 4.0 } else { 2.0 }) }; } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
+            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = if any(0.0, 1.0) < 0.3 { 0.0 } else { any(0.0, match f { Singer => 4.0, Woodwind => 10.0, ChromaticPercussion => 16.0, _ => 2.0 }) }; } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { let (i, x) = (id.saturating_sub(any(0.0, 6.0) as u64), any(low, high)); both(&mut p, &mut other, |p| p.express(i, what, x)); } }
             let n = (0.005 * rate) as usize;
             let x = run(&mut p, n, 128);
@@ -329,6 +329,20 @@ fn every_instrument_is_in_tune_at_every_rate() {
         let (n, x) = (r as usize, run(&mut p, r as usize, 512));
         let v = if matches!(f, PluckedString | ChromaticPercussion) { pitch_check::judge_struck(&x[..n], r as f64, k as f64) } else { pitch_check::judge(&x[n * 2 / 5..n], r as f64, k as f64) };
         if v.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} at {r}: {:+.1} cents, {:?}", v.cents, v.fault)); }
+    });
+    let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// More breath beside the tone is only more air: the lowest notes, blown softly, keep their pitch.
+#[test]
+fn more_breath_does_not_bend_a_note() {
+    let cases: Vec<_> = [50, 58, 34, 49, 44, 60, 74, 72, 62, 60].into_iter().enumerate().flat_map(|(m, low)| [(m, low as f32), (m, low as f32 + 1.0), (m, low as f32 + 12.0)]).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(m, k)| {
+        let play = |airy| { let mut p = player(Woodwind, m, RATE); p.set(&[m as f32, 0.0, airy], false); p.note_on(1, k, 0.3, 0); let x = run(&mut p, 48_000, 128); pitch_check::judge(&x[19_200..48_000], RATE as f64, k as f64).cents };
+        let (usual, airy) = (play(1.0), play(8.0));
+        if (usual - airy).abs() > 5.0 { off.lock().unwrap().push(format!("{m} at {k}: {usual:+.1} and {airy:+.1} cents")); }
     });
     let off = off.into_inner().unwrap();
     assert!(off.is_empty(), "{off:#?}");
@@ -374,7 +388,7 @@ fn edge(x: &[f32]) -> f32 { x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 *
 #[test]
 fn a_setting_does_not_click() {
     let cases: Vec<_> = all().into_iter().filter(|(f, _)| *f != PluckedString).flat_map(|(f, m)| {
-        let way: &[(usize, f32)] = match f { PipeOrgan => &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], Singer => &[(1, 1.0), (1, 2.0), (1, 3.0), (1, 4.0), (2, 2.0)], ChromaticPercussion => &[(1, 10.0)], _ => &[(1, 2.0)] };
+        let way: &[(usize, f32)] = match f { PipeOrgan => &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], Singer => &[(1, 1.0), (1, 2.0), (1, 3.0), (1, 4.0), (2, 2.0)], ChromaticPercussion => &[(1, 10.0), (2, 16.0)], Woodwind => &[(1, 2.0), (2, 10.0)], _ => &[(1, 2.0)] };
         [44_100.0f32, 48_000.0, 96_000.0].into_iter().flat_map(move |rate| way.iter().flat_map(move |&(i, to)| [(0.0, to), (to, 0.0)].map(move |(a, b)| (f, m, rate, i, a, b))))
     }).collect();
     let wrong = std::sync::Mutex::new(vec![]);
@@ -540,7 +554,7 @@ fn four_winds_are_as_one() {
     let cases: Vec<(f64, [Kind; 3], i32)> = [44_100.0, 96_000.0].into_iter().flat_map(|r| [
         (r, [Kind::Flute, Kind::Piccolo, Kind::Shakuhachi], 76), (r, [Kind::Pipe, Kind::StoppedPipe, Kind::Pipe], 60), (r, [Kind::Trumpet, Kind::Trombone, Kind::Horn], 60), (r, [Kind::Tuba, Kind::Trumpet, Kind::Tuba], 50), (r, [Kind::PanFlute, Kind::Recorder, Kind::Flute], 79)]).collect();
     each(&cases, |&(rate, kinds, key)| {
-        let make = || -> Vec<Wind> { (0..7).map(|i| { let mut w = crate::zeroed::<Wind>(); w.init(kinds[i % 3], rate); w.rng = plucked_string_core::math::Rng::new(77 + i as u64); w.vibrato = [0.0, 0.5][i / 2 % 2]; *w }).collect() };
+        let make = || -> Vec<Wind> { (0..7).map(|i| { let mut w = crate::zeroed::<Wind>(); w.init(kinds[i % 3], rate); w.rng = plucked_string_core::math::Rng::new(77 + i as u64); w.vibrato = [0.0, 0.5][i / 2 % 2]; w.airy = [1.0, 2.3, 7.0][i % 3]; *w }).collect() };
         let (mut alone, mut side) = (make(), make());
         let who: Vec<u8> = vec![5, 0, 1, 2, 3, 6, 4];
         let mut out = vec![[0.0f32; 32]; 7];

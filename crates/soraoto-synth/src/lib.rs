@@ -1,5 +1,5 @@
 //! Soraoto Synth: a polyphonic instrument. Its voices are two morphing wavetable oscillators with a sub-oscillator and noise,
-//! one of the physical models of `soraoto-synth-physical`, or the hammers of the concert grand of `soraoto-synth-grand-piano`. The guitar of
+//! or the hammers of the concert grand of `soraoto-synth-grand-piano`. The guitar of
 //! `soraoto-synth-acoustic-guitar` and the instruments of `soraoto-synth-fretted` and `soraoto-synth-instruments` have players of their own
 //! instead of voices.
 #![cfg_attr(target_arch = "wasm32", no_std)]
@@ -16,7 +16,6 @@ use soraoto_synth_acoustic_guitar::{AcousticGuitar, PARAMS as GUITAR_PARAMS};
 use soraoto_synth_fretted::{Fretted, Kind, StrumParams};
 use soraoto_synth_instruments::{Family, Player};
 use soraoto_synth_grand_piano::{key_of, GrandPiano, Settings, KEYS};
-use soraoto_synth_physical::Pluck;
 use soraoto_plugin_sdk::{export_plugin, include_metadata, Audio, Buffer, Change, Config, Event, Heap, Metadata, Plugin, Values};
 use tables::Tables;
 use voice::{soften, Shared, Voice};
@@ -40,9 +39,6 @@ struct Synth {
     rate: f32,
     tables: Tables,
     voices: [Voice; VOICES],
-    /// One delay line for the string of each voice.
-    strings: Buffer<f32>,
-    string_len: usize,
     /// The concert grand, a single one. Building it takes many milliseconds, so that waits until it is selected.
     piano: Buffer<GrandPiano>,
     piano_built: bool,
@@ -79,15 +75,8 @@ pub struct SoraotoSynth {
 /// Gain of each engine model, in the order of `engine_model`: with the default values every model is as loud as the
 /// specification asks. Measured with `cargo run --release -p soraoto-synth --example render -- --quiet --models`.
 #[rustfmt::skip]
-const LEVELS: [f32; 27] = [
+const LEVELS: [f32; 20] = [
     1.52, // wavetable
-    3.75, // pluck
-    2.32, // tine
-    3.03, // bowed
-    1.54, // flute
-    2.45, // reed
-    2.17, // brass
-    2.05, // vocal
     4.18, // concert_grand
     1.45, // acoustic_guitar
     2.32, // electric_guitar
@@ -103,11 +92,11 @@ const LEVELS: [f32; 27] = [
 ];
 
 /// The value of `engine_model` for the concert grand.
-const PIANO: f32 = 8.0;
+const PIANO: f32 = 1.0;
 /// The one for the acoustic guitar.
-const GUITAR: f32 = 9.0;
+const GUITAR: f32 = 2.0;
 /// The one for the first of `Kind::ALL`. The others follow.
-const FRETTED: f32 = 10.0;
+const FRETTED: f32 = 3.0;
 /// Where the settings of each of them begin. They stand in one row, in the order it wants them.
 const FRETTED_ROWS: [usize; Kind::ALL.len()] = [p::ELECTRIC_GUITAR_MODEL, p::ELECTRIC_BASS_MODEL, p::ACOUSTIC_BASS_MODEL, p::UPRIGHT_BASS_MODEL, p::UKULELE_MODEL, p::MANDOLIN_MODEL, p::TWELVE_STRING_MODEL, p::BANJO_MODEL];
 
@@ -126,11 +115,6 @@ fn family_settings(family: Family, v: &Plain) -> &[f32] {
 
 fn fretted_kind(model: f32) -> Option<Kind> {
     if model < FRETTED { None } else { Kind::ALL.get((model - FRETTED) as usize).copied() }
-}
-
-/// Long enough for the highest oversampling.
-fn string_len(config: &Config) -> usize {
-    Pluck::len(config.sample_rate * 4.0)
 }
 
 fn on(value: f32) -> bool {
@@ -163,7 +147,7 @@ impl Synth {
         if !on(v[p::DYNAMIC_VOICE_LIMIT]) {
             return limit;
         }
-        let source = if v[p::ENGINE_MODEL] == 0.0 { 1.0 + 0.12 * (v[p::UNISON_VOICES] - 1.0) } else if v[p::ENGINE_MODEL] == PIANO { 2.0 } else { 1.45 };
+        let source = if v[p::ENGINE_MODEL] == 0.0 { 1.0 + 0.12 * (v[p::UNISON_VOICES] - 1.0) } else { 2.0 };
         let cost = source * [1.0, 1.35, 1.85][v[p::OVERSAMPLE] as usize];
         limit.min(((VOICES as f32 * v[p::CPU_BUDGET] / cost + 0.5) as usize).clamp(4, VOICES))
     }
@@ -193,15 +177,12 @@ impl Synth {
         self.excite(slot, v);
     }
 
-    /// Plucks or strikes the string of a voice.
+    /// Strikes the string of a voice.
     fn excite(&mut self, slot: usize, v: &Plain) {
         if v[p::ENGINE_MODEL] == PIANO {
             let (key, velocity) = self.voices[slot].hammer(v);
             self.set_piano(v);
             self.piano[0].strike(key, velocity, v[p::PIANO_HAMMER_HARDNESS]);
-        }
-        if let Source::String(string) = Source::new(v, self.rate * (1 << self.oversampling(v)) as f32) {
-            self.voices[slot].pluck(&string, &mut self.strings[slot * self.string_len..][..self.string_len], &mut self.noise);
         }
     }
 
@@ -454,7 +435,7 @@ impl Synth {
         let mut shared = Shared { values: v, patch, tables: &self.tables, cutoff, lfo: [a, b], piano: &self.piano[0], noise: &mut self.noise, smooth_noise: &mut self.smooth_noise };
         let mut sum = F32x4::splat(0.0);
         for i in bits(self.active) {
-            match self.voices[i].next(&mut shared, &mut self.strings[i * self.string_len..][..self.string_len]) {
+            match self.voices[i].next(&mut shared) {
                 Some(x) => sum = sum + x,
                 None => self.active &= !(1 << i),
             }
@@ -524,18 +505,15 @@ impl Plugin for SoraotoSynth {
     const METADATA: &'static Metadata = &METADATA;
 
     fn heap_bytes(config: &Config) -> usize {
-        Tables::heap_bytes() + Heap::bytes::<f32>(VOICES * string_len(config)) + Heap::bytes::<GrandPiano>(1) + Heap::bytes::<AcousticGuitar>(1) + Heap::bytes::<Fretted>(1) + Heap::bytes::<Player>(1) + Chorus::heap_bytes(config)
+        Tables::heap_bytes() + Heap::bytes::<f32>(Tables::WORK) + Heap::bytes::<GrandPiano>(1) + Heap::bytes::<AcousticGuitar>(1) + Heap::bytes::<Fretted>(1) + Heap::bytes::<Player>(1) + Chorus::heap_bytes(config)
     }
 
     fn new(config: &Config, heap: &mut Heap) -> Self {
-        // A pluck fills the whole line of its string, so what the tables leave there does not matter.
-        let mut strings = heap.take::<f32>(VOICES * string_len(config));
+        let mut work = heap.take::<f32>(Tables::WORK);
         let synth = Synth {
             rate: config.sample_rate,
-            tables: Tables::new(config, heap, &mut strings[..Tables::WORK]),
+            tables: Tables::new(config, heap, &mut work),
             voices: [Voice::idle(); VOICES],
-            strings,
-            string_len: string_len(config),
             piano: heap.take(1),
             piano_built: false,
             guitar: heap.take(1),

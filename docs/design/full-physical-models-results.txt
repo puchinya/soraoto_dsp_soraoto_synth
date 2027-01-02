@@ -1,4 +1,4 @@
-本格物理モデル 41音色の検査結果の詳細（2027-01-02）
+本格物理モデル 45音色の検査結果の詳細（2027-01-02）
 
 音の高さはMIDIノート番号。「a-b at v」は、aからbへのスラーをベロシティvで弾いたもの。tongued: 前の音をタンギング（弦では弓の返し）で始めた。
 +12c/0.94: ずれ（セント）と周期性。dips: 落ち込み、bursts: 跳ね上がり、clicks x5: 持続部の何倍の段差か。in tune の % は、音程を保った割合。
@@ -56,9 +56,17 @@ FAIL tenor_sax（テナーサックス）
     slurs : 61-53 at 0.95 +3c/1.00, tongued 61-49 at 0.7 +16c/1.00, tongued 61-49 at 0.95 +12c/1.00
     allowed: SUS_CLICK [0.0062, 13.8]: 低い音は1周期に1回の鋭い波で鳴るため、波高率だけが大きい。3階差分の絶対値は基準0.045の3分の1以下で、単発のクリック(STEP)はない。
 
+FAIL sax_warm（温かいサックス）
+    noise: dur=  9.8s pk=-15.8dB rms=-25.9dB tail=-79.0dB corr=+0.96 | sat85= 0 sub=-34.0 >10k=-36.9 d3=0.0175(s=0.0007) sus_d2=0.038(p95=0.064) hf3=0.016 crest= 5.2 | OK
+    slurs : 61-53 at 0.95 +3c/1.00, tongued 61-49 at 0.7 +16c/1.00, tongued 61-49 at 0.95 +11c/1.00
+
 FAIL concert_flute（フルート）
     noise: dur=  9.8s pk=-15.5dB rms=-26.5dB tail=-84.0dB corr=+0.96 | sat85= 0 sub=-49.5 >10k=-41.7 d3=0.0015(s=0.0002) sus_d2=0.017(p95=0.026) hf3=0.022 crest= 0.0 | OK
     slurs : 85-73 at 0.3 dips -11dB, 84-72 at 0.3 dips -11dB, 85-73 at 0.7 dips -10dB, 84-72 at 0.7 dips -10dB, 85-73 at 0.95 dips -11dB, 83-71 at 0.95 dips -10dB, 82-70 at 0.95 dips -11dB, tongued 85-73 at 0.3 dips -11dB, tongued 85-73 at 0.7 dips -13dB, tongued 85-73 at 0.95 dips -12dB, tongued 83-71 at 0.95 dips -11dB
+
+FAIL flute_air（息っぽいフルート）
+    noise: dur=  9.8s pk=-15.5dB rms=-26.5dB tail=-84.0dB corr=+0.96 | sat85= 0 sub=-49.5 >10k=-40.6 d3=0.0052(s=0.0003) sus_d2=0.019(p95=0.027) hf3=0.024 crest= 3.8 | OK
+    slurs : 85-73 at 0.3 dips -10dB, 84-72 at 0.3 dips -10dB, 85-73 at 0.7 dips -10dB, 84-72 at 0.7 dips -10dB, 85-73 at 0.95 dips -11dB, 83-71 at 0.95 dips -10dB, 82-70 at 0.95 dips -11dB, tongued 85-73 at 0.3 dips -11dB, tongued 85-73 at 0.7 dips -12dB, tongued 85-73 at 0.95 dips -12dB, tongued 83-71 at 0.95 dips -11dB
 
 PASS piccolo（ピッコロ）
     noise: dur=  9.8s pk=-17.0dB rms=-27.7dB tail=-98.1dB corr=+0.94 | sat85= 0 sub=-60.9 >10k=-33.0 d3=0.0045(s=0.0007) sus_d2=0.046(p95=0.067) hf3=0.042 crest= 3.4 | OK
@@ -133,6 +141,9 @@ PASS pizzicato_strings（ピチカート）
 PASS ep_keys（エレピ）
     noise: dur=  8.5s pk= -8.0dB rms=-25.8dB tail=-84.4dB corr=+0.92 | sat85= 0 sub=-22.5 >10k=-58.1 d3=0.0013(s=0.0001) sus_d2=0.003(p95=0.006) hf3=0.008 crest= 0.0 | OK
 
+PASS ep_bell（鐘の響きのエレピ）
+    noise: dur=  8.5s pk= -7.4dB rms=-25.8dB tail=-84.4dB corr=+0.92 | sat85= 0 sub=-22.0 >10k=-55.6 d3=0.0043(s=0.0002) sus_d2=0.003(p95=0.005) hf3=0.024 crest= 0.0 | OK
+
 PASS celesta（チェレスタ）
     noise: dur=  8.5s pk= -6.3dB rms=-28.4dB tail=-240.0dB corr=+0.95 | sat85= 0 sub=-43.6 >10k=-35.6 d3=0.0199(s=0.0011) sus_d2=0.013(p95=0.054) hf3=0.083 crest= 2.9 | WARN: HF_BURST(pk=0.083,sus=0.43)
     allowed: HF_BURST [0.083, 0.43]: 高い音の部分音。現行の音と同じ0.43。
@@ -167,3 +178,6 @@ PASS vocal_ah（独唱）
 
 PASS choir_aah（合唱）
     noise: dur=  7.7s pk=-11.4dB rms=-26.5dB tail=-81.6dB corr=+0.47 | sat85= 0 sub=-32.6 >10k=-37.4 d3=0.0099(s=0.0042) sus_d2=0.027(p95=0.042) hf3=0.040 crest= 6.8 | OK
+
+PASS choir_ooh（合唱のウー）
+    noise: dur=  7.7s pk=-11.8dB rms=-26.4dB tail=-77.9dB corr=+0.49 | sat85= 0 sub=-34.1 >10k=-37.1 d3=0.0117(s=0.0054) sus_d2=0.028(p95=0.047) hf3=0.042 crest= 6.0 | OK
