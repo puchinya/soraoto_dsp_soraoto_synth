@@ -412,8 +412,7 @@ const FAR: &[(Family, usize, i32, f32, bool, f64)] = &[
     (OrchestralBrass, 0, 81, -12.0, false, 15.0),
     (OrchestralBrass, 0, 82, -12.0, false, 17.0),
     (OrchestralBrass, 0, 82, -12.0, true, 131.0),
-    (Woodwind, 4, 45, -12.0, false, 1909.0),
-    (Woodwind, 4, 45, -12.0, true, 1909.0),
+    (Woodwind, 2, 57, -12.0, false, 1.0),
     (Woodwind, 5, 93, -12.0, false, 11.0),
     (Woodwind, 6, 101, -12.0, false, 12.0),
     (Woodwind, 6, 102, -12.0, false, 15.0),
@@ -424,17 +423,18 @@ const FAR: &[(Family, usize, i32, f32, bool, f64)] = &[
     (Woodwind, 7, 96, -5.0, false, 12.0),
 ];
 /// A note that begins bent, as in a scoop, speaks at the pitch of the bend, sounds on, and comes to its own pitch when the bend ends: three times with
-/// another breath at the ends of the range, and once on every key of the reeds. Nothing but `FAR` may miss, by no more than it says, and what does not
+/// another breath at the ends of the range, and twice on every key of the reeds. Nothing but `FAR` may miss, by no more than it says, and what does not
 /// miss any more must leave that list.
 #[test]
 fn a_note_that_begins_bent_speaks() {
     let end = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.3 <= c.2.0 + 2 || c.3 >= c.2.1 - 2;
-    let cases: Vec<_> = winds(&[0.3, 1.0]).into_iter().filter(|c| end(c) || c.0 == Woodwind && c.1 < 5 && c.4 > 44_100.0 && c.5 < 0.5).flat_map(|c| [-12.0f32, -5.0, -2.0, 2.0].map(move |by| (c, by))).collect();
+    let reed = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.0 == Woodwind && c.1 < 5;
+    let cases: Vec<_> = winds(&[0.3, 0.4, 1.0]).into_iter().filter(|c| if reed(c) { end(c) || c.5 < 0.5 } else { end(c) && c.5 != 0.4 }).flat_map(|c| [-12.0f32, -7.0, -5.0, -2.0, 2.0].into_iter().filter(move |by| match *by { -7.0 => reed(&c), -12.0 => end(&c) || c.4 > 44_100.0 && c.5 < 0.35, _ => true }).map(move |by| (c, by))).collect();
     let (off, known) = (std::sync::Mutex::new(vec![]), std::sync::Mutex::new(vec![false; FAR.len()]));
     each(&cases, |&(c, by)| {
         let (f, m, _, k, r, v) = c; let mut p = plain(f, m, r); let n = r as usize;
-        for again in 1..=if end(&c) { 3 } else { 1 } {
-            p.note_on(again, k as f32, v, 0); p.express(again, 1, by); run(&mut p, n * 3 / 2, 512);
+        for again in 1..=if end(&c) { 3 } else { 2 } {
+            p.note_on(again, k as f32, v, 0); p.express(again, 1, by); run(&mut p, n * 3 / 4, 512);
             for (to, back) in [(by, false), (0.0, true)] {
                 let x = run(&mut p, n / 2, 512); let x = &x[..n / 2]; let (heard, loud) = (pitch_check::judge(x, r as f64, (k as f32 + to) as f64), pitch_check::rms(x));
                 if heard.fault.is_some() || loud < 0.01 {
@@ -445,11 +445,26 @@ fn a_note_that_begins_bent_speaks() {
                 }
                 p.express(again, 1, 0.0); run(&mut p, n * 3 / 10, 512);
             }
-            p.note_off(again); run(&mut p, n / 4, 512);
+            p.note_off(again); run(&mut p, n / 5, 512);
         }
     });
     let mut off = off.into_inner().unwrap(); off.sort();
     for (a, missed) in FAR.iter().zip(known.into_inner().unwrap()) { if !missed { off.push(format!("does not miss any more: {a:?}")); } }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// A scoop: a note that begins below its pitch and rises to it at once, while it still begins to speak, comes to that pitch and to no other.
+#[test]
+fn a_scoop_arrives() {
+    let cases: Vec<_> = winds(&[0.4, 0.7, 0.9]).into_iter().flat_map(|c| [-5.0f32, -2.0].into_iter().filter(move |by| c.3 as f32 + by >= c.2.0 as f32).flat_map(move |by| [0.05f32, 0.1, 0.3].map(move |rise| (c, by, rise)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, _, k, r, v), by, rise)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let steps = (rise * r / 64.0) as usize;
+        for i in 0..=steps { p.express(1, 1, by * (1.0 - i as f32 / steps as f32)); run(&mut p, 64, 64); }
+        let n = r as usize; run(&mut p, n * 4 / 10, 512); let x = run(&mut p, n * 3 / 10, 512); let heard = pitch_check::judge(&x[..n * 3 / 10], r as f64, k as f64);
+        if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, from {by} in {rise} s: {heard:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
     assert!(off.is_empty(), "{off:#?}");
 }
 

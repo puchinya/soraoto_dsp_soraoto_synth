@@ -15,9 +15,12 @@ const REEDS: u32 = 24;
 const SOFT: u64 = 144;
 /// Notes of a reed that are held for three seconds. Each is judged four times on its way, which finds more than many notes judged at their end.
 const HELD: u64 = 48;
-/// Notes of a reed that begin bent: twelve breaths for each of three strengths and four bends.
-const BENT: u64 = 144;
-/// The highest key that a reed is made for.
+/// Notes of a reed that begin bent: eight breaths for each of four strengths and four bends.
+const BENT: u64 = 128;
+/// Scoops of a reed: four breaths for each of three strengths, two bends and three times.
+const SCOOP: u64 = 72;
+/// The lowest and the highest key that a reed is made for.
+fn bottom(kind: Kind) -> i32 { match kind { Clarinet => 50, AltoSax => 49, TenorSax => 44, Oboe => 58, _ => 34 } }
 fn top(kind: Kind) -> i32 { match kind { Clarinet => 89, AltoSax => 80, TenorSax => 75, Oboe => 88, _ => 72 } }
 
 /// A wind instrument with the notes that its player has practised.
@@ -172,13 +175,26 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             // Judged moment by moment, as the sound checks do: it must not reach its pitch late either.
             if rms(x) < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 || pitch_check::judge(x, rate, midi as f64).fault.is_some() { wrong += 200.0; }
         } }
-        // A note may begin bent, as in a scoop. From an octave below only the way back counts: how it speaks there stands in the evaluation.
+        // A scoop rises to the note while the note still begins.
+        if plan(kind).way == Way::Reed { for i in 0..SCOOP {
+            if wrong >= best.0 { break; }
+            let (v, by, rise) = ([0.4, 0.7, 0.9][i as usize % 3], [-5.0f64, -2.0][i as usize / 3 % 2], [0.05, 0.1, 0.3][i as usize / 6 % 3]); if midi + (by as i32) < bottom(kind) { continue; }
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (900 + i)); w.note(&t, v, false); let steps = (rise * rate / 64.0) as usize;
+            for s in 0..=steps { w.lead(v, (by * (1.0 - s as f64 / steps as f64) / 12.0).exp2_s(), 64); for _ in 0..64 { w.next(); } }
+            listen(&mut w, 0.4); if pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+        } }
+        // A note may begin bent, from silence or soon after another one that did.
         if plan(kind).way == Way::Reed { for i in 0..BENT {
             if wrong >= best.0 { break; }
-            let (v, by) = ([0.1, 0.3, 0.6][i as usize % 3], [-12.0f64, -5.0, -2.0, 2.0][i as usize / 3 % 4]);
-            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (500 + i)); w.note(&t, v, false); w.next(); w.lead(v, (by / 12.0).exp2_s(), 64); listen(&mut w, 0.5);
-            let there = pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64 + by); w.lead(v, 1.0, 64); listen(&mut w, 0.3);
-            if by > -12.0 && midi + by as i32 <= top(kind) && there.fault.is_some() || pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+            let (v, by) = ([0.1, 0.3, 0.4, 0.6][i as usize % 4], [-7.0f64, -5.0, -2.0, 2.0][i as usize / 4 % 4]); let to = midi + by as i32;
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (500 + i));
+            for again in 0..=i / 16 % 2 {
+                if again > 0 { w.off(); listen(&mut w, 0.2); }
+                // The bend waits until the tongue has stopped the note before.
+                w.note(&t, v, false); w.next(); while !w.lead(v, (by / 12.0).exp2_s(), 64) { w.next(); } listen(&mut w, 0.5);
+                let there = pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64 + by); w.lead(v, 1.0, 64); listen(&mut w, 0.3);
+                if to <= top(kind) && (to >= bottom(kind) || by >= -2.0) && there.fault.is_some() || pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+            }
         } }
         // A note that is held must stay what it is. This takes the longest, so it comes last, for those that can do all the rest.
         if plan(kind).way == Way::Reed {

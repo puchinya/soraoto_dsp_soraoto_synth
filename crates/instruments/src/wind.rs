@@ -46,7 +46,7 @@ pub struct Wind {
     long: f32, long_now: f32, closing: u32, next_note: Option<(Learnt, f64)>, gate: f32, puff: f32, /** How far the reed swings in a sample, as an angle. */ reed: f32, pub plain: bool, due: f32, sent: f32, pub most: f32, calm: f32, ahead: [f32; 1024], crest: f32, crest_now: f32, falls: bool, wall: [f32; 3],
     /// What the steps need again and again.
     fixed: Fixed, known: [Known; 2],
-    lead: f32, lips_now: f32, turn: f32, pub astray: f32, flow: f32, flow_now: f32, place: usize, was_hz: f64, order: [usize; 4 * LANES], sharing: u32, share: (usize, (f32, f32), (f32, f32), f32),
+    lead: f32, lips_now: f32, turn: f32, /** The bend that the note to come begins with. */ then: f64, /** How far the push that leads the attack is ahead, in turns, because the note was bent since. */ shift: f32, pub astray: f32, flow: f32, flow_now: f32, place: usize, was_hz: f64, order: [usize; 4 * LANES], sharing: u32, share: (usize, (f32, f32), (f32, f32), f32),
 }
 
 impl Wind {
@@ -70,7 +70,7 @@ impl Wind {
     pub fn note(&mut self, learnt: &Learnt, velocity: f64, legato: bool) {
         // What still sounds is first stopped by the tongue, which takes a moment. Then the tube changes and the new note begins.
         let stops = self.next_note.is_some() || !(legato && self.on) && self.breath > 1e-6;
-        if stops { if self.next_note.is_none() { self.closing = (TONGUE * self.rate as f32) as u32; } self.next_note = Some((*learnt, velocity)); self.on = true; return; }
+        if stops { if self.next_note.is_none() { self.closing = (TONGUE * self.rate as f32) as u32; } self.next_note = Some((*learnt, velocity)); self.then = 1.0; self.on = true; return; }
         self.now = *learnt; self.bend = 1.0; self.start(velocity, legato);
     }
     /// What changes with the strength of the breath.
@@ -96,13 +96,19 @@ impl Wind {
     /// While a note lasts: another breath, and a bend by a factor, reached after so many samples of the output. False while the tube still changes.
     pub fn lead(&mut self, velocity: f64, bend: f64, samples: u32) -> bool {
         if !self.on { return true; }
-        if self.next_note.is_some() || self.air.moves() { return false; }
+        // The lips are set for the note to come before it begins.
+        if self.next_note.is_some() { self.then = bend; return false; }
+        if self.air.moves() { return false; }
         let was = self.ratio; self.bend = bend; self.blow(velocity);
         // The tube gets no longer than f32 can follow. Near 3 Hz the force that brings its lowest mode back in a sample is less than the last digit
         // of the pressure, which then stays where it is and keeps the lips swinging after the breath has stopped.
         let low = self.rate / 20_000.0 / self.now.modes[0].hz;
         if self.ratio < low { self.ratio = low.min(self.ratio / bend); }
-        if self.ratio != was { self.air.bend(self.ratio as f32, samples << self.over as u32); }
+        if self.ratio != was {
+            self.air.bend(self.ratio as f32, samples << self.over as u32);
+            // The push that leads the attack goes on from where it is. Or else, while the pitch rises, it would push too fast, into another mode.
+            self.shift += (self.age as f64 / self.rate * self.f * (was - self.ratio) * self.astray as f64) as f32; self.shift -= self.shift.floor();
+        }
         true
     }
     /// A note that was let go in this moment is held after all, because a slur goes on from it.
@@ -165,7 +171,7 @@ impl Wind {
             else if !slur { self.breath = 0.0; self.half = Half::new(); self.hp = [0.0; 4]; self.air.hush(); self.delay.fill(0.0); self.last = Default::default(); (self.x, self.v) = (0.0, 0.0); self.dying = 0; (self.due, self.sent, self.wall, self.ahead, self.most, self.calm) = ((AWAY * self.rate) as f32, 0.0, [0.0; 3], [0.0; 1024], 0.0, 1.0); }
         }
         if !slur { if !sounds { self.begins = true; self.loud_now = self.loud; } self.f_now = self.f as f32; (self.lips_now, self.flow_now, self.crest_now, self.long_now) = (self.lips, self.flow, self.crest, self.long); }
-        self.on = true;
+        self.on = true; self.shift = 0.0;
     }
     /// A note let go before the tongue has made way for it still begins, and ends at once.
     pub fn off(&mut self) { self.on = false; }
@@ -190,7 +196,7 @@ impl Wind {
     #[inline]
     fn step(&mut self) -> f32 {
         let dt = 1.0 / self.rate as f32;
-        if self.closing > 0 { self.closing -= 1; self.gate = (self.gate - dt / TONGUE).max(0.0); if self.closing == 0 { if let Some((learnt, velocity)) = self.next_note.take() { let held = self.on; self.now = learnt; self.bend = 1.0; self.start(velocity, false); self.on = held; } } } else { self.gate = (self.gate + dt / 0.006).min(1.0); }
+        if self.closing > 0 { self.closing -= 1; self.gate = (self.gate - dt / TONGUE).max(0.0); if self.closing == 0 { if let Some((learnt, velocity)) = self.next_note.take() { let held = self.on; self.now = learnt; self.bend = self.then; self.start(velocity, false); self.on = held; } } } else { self.gate = (self.gate + dt / 0.006).min(1.0); }
         let p = &self.plan;
         self.age = self.age.saturating_add(1);
         let t = self.age as f32 * dt;
@@ -214,7 +220,7 @@ impl Wind {
                 let gamma = self.breath * (1.0 + p.noise as f32 * hiss * (self.airy.min(1.0) + 4.0 * self.tongue) + self.noise[2] * 0.6);
                 // A push at the pitch of the note leads the attack, or it would start in another register now and then.
                 // So small a push would not change the number any more.
-                let push = (0.8 * self.tongue + self.lead) * self.breath; let gamma = if push.abs() < 1e-8 * gamma.abs() { gamma } else { gamma + push * (t * (self.f * self.ratio * TAU) as f32).sin_s() };
+                let push = (0.8 * self.tongue + self.lead) * self.breath; let gamma = if push.abs() < 1e-8 * gamma.abs() { gamma } else { gamma + push * (t * (self.f * self.ratio * TAU) as f32 + TAU as f32 * self.shift).sin_s() };
                 let a = self.air.at_once + 0.3;
                 // The tongue lies on the reed at first.
                 let open = (1.0 + self.x).max(0.0);
@@ -280,7 +286,7 @@ impl Wind {
                 let push = delta - self.x - self.v / p.reed_q as f32;
                 // The player buzzes the note before the tube answers.
                 let push = if self.lead < 1e-7 { push } else { push + self.lead * pm * sine(self.turn) };
-                let push = if self.tongue < 1e-7 { push } else { push + self.tongue * 0.9 * pm * sine(t * self.astray * self.f as f32 * self.ratio as f32) };
+                let push = if self.tongue < 1e-7 { push } else { push + self.tongue * 0.9 * pm * sine(t * self.astray * self.f as f32 * self.ratio as f32 + self.shift) };
                 self.v += w * push; self.x += w * self.v;
                 let shut = -LIPS; if self.x < shut { self.x = shut + (self.x - shut) * 0.4; self.v *= 0.92; }
                 // Who blows louder holds the lips tighter too. So they swing as they do in a soft note, and only the pressure is higher: all above is in

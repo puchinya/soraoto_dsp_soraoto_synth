@@ -314,7 +314,7 @@ fn lips(w: &mut Four, out: &mut [V]) {
     let (front, limit, wall_k, bell, above, away) = (of(w, |w| if w.plain { 0.0 } else { w.fixed.front.0 }), of(w, |w| w.fixed.front.1), of(w, |w| w.fixed.wall), of(w, |w| w.fixed.bell), of(w, |w| w.fixed.above), of(w, |w| w.fixed.away));
     let may = of(w, |w| if w.kind == Trombone { 0.82 } else { 0.85 });
     let mut wall: [V; 3] = core::array::from_fn(|i| of(w, |w| w.wall[i])); let [mut h0, mut h1] = [0, 1].map(|i| of(w, |w| w.hp[i]));
-    let (astray, faint) = (of(w, |w| w.astray), V::constant(1e-7));
+    let (astray, shift, faint) = (of(w, |w| w.astray), of(w, |w| w.shift), V::constant(1e-7));
     let (longer, fades, calms) = (dt / V::splat(0.012), one - dt / V::splat(0.1), dt / V::splat(0.0004));
     // As loud as it will be, or on the way there, see `swelling`.
     let steady = of(w, |w| (1.8 * (w.loud - 0.95)).exp2_s());
@@ -333,7 +333,7 @@ fn lips(w: &mut Four, out: &mut [V]) {
         (blows[i], gives[i]) = (pm, flow_now);
         swings[i] = ctau * p.f_now * ratio * lips_now * (one + p.sway * c0_004 - c0_02 * p.tongue) * dt;
         if faint.less(p.lead, one, zero).sum() > 0.0 { leads[i] = p.lead.less(faint, zero, p.lead * pm * p.sine.of(turn)); }
-        if faint.less(p.tongue, one, zero).sum() > 0.0 { tongues[i] = p.tongue.less(faint, zero, p.tongue * c0_9 * pm * p.sine.of(p.age * dt * astray * p.f * ratio)); }
+        if faint.less(p.tongue, one, zero).sum() > 0.0 { tongues[i] = p.tongue.less(faint, zero, p.tongue * c0_9 * pm * p.sine.of(p.age * dt * astray * p.f * ratio + shift)); }
         if differ(p.loud_now, seen) { seen = p.loud_now; pressure = zero.less((seen - p.loud).abs(), swelling(seen), steady); }
         loud[i] = pressure;
         steepest[i] = (front * long_now * pressure).min(limit * c2_2 / p.breath.max(one));
