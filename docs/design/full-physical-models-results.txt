@@ -50,12 +50,12 @@ PASS alto_sax（アルトサックス）
 
 FAIL tenor_sax（テナーサックス）
     noise: dur=  9.8s pk=-15.9dB rms=-25.9dB tail=-79.0dB corr=+0.96 | sat85= 0 sub=-34.0 >10k=-49.1 d3=0.0077(s=0.0003) sus_d2=0.006(p95=0.013) hf3=0.011 crest=13.8 | WARN: SUS_CLICK(d3=0.0062,crest=13.8)
-    slurs : 62-53 at 0.7 +7c/1.00, 62-52 at 0.7 +9c/1.00, tongued 61-49 at 0.95 +12c/1.00
+    slurs : 62-51 at 0.7 +6c/1.00, tongued 63-53 at 0.7 +6c/1.00, tongued 63-52 at 0.7 +1203c/1.00, tongued 61-49 at 0.95 +12c/1.00
     allowed: SUS_CLICK [0.0062, 13.9]: 低い音は1周期に1回の鋭い波で鳴るため、波高率だけが大きい。3階差分の絶対値は基準0.045の3分の1以下で、単発のクリック(STEP)はない。
 
 FAIL sax_warm（温かいサックス）
     noise: dur=  9.8s pk=-15.8dB rms=-25.9dB tail=-79.0dB corr=+0.96 | sat85= 0 sub=-34.0 >10k=-36.9 d3=0.0175(s=0.0007) sus_d2=0.038(p95=0.064) hf3=0.016 crest= 5.2 | OK
-    slurs : 62-53 at 0.7 +7c/1.00, 62-52 at 0.7 +9c/1.00, tongued 61-49 at 0.95 +11c/1.00
+    slurs : 62-51 at 0.7 +6c/1.00, tongued 63-53 at 0.7 +6c/1.00, tongued 63-52 at 0.7 +1203c/1.00, tongued 61-49 at 0.95 +11c/1.00
 
 FAIL concert_flute（フルート）
     noise: dur=  9.8s pk=-15.5dB rms=-26.5dB tail=-84.0dB corr=+0.96 | sat85= 0 sub=-49.5 >10k=-41.7 d3=0.0015(s=0.0002) sus_d2=0.017(p95=0.026) hf3=0.022 crest= 0.0 | OK
