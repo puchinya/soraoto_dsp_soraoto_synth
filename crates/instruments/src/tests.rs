@@ -412,8 +412,29 @@ fn sways(x: &[f32], rate: f32, hz: f64) -> [f64; 5] {
     [mean(&loud), mean(&cents), fast(&cents), deep(&cents), deep(&loud)]
 }
 
+/// Whether a note is `now` as it was at `first`. Less than 3 cents is no vibrato of the pitch and less than 0.1 dB none of the level, but
+/// neither may come later where there was none.
+fn stays(first: &[f64; 5], now: &[f64; 5], many: bool) -> bool {
+    let like = |i: usize, least: f64| now[i] < 1.5 * first[i].max(least) && (first[i] < least || now[i] > first[i] / 1.5);
+    (now[0] - first[0]).abs() < 1.5 && (many || (now[1] - first[1]).abs() < 5.0 && (first[3] < 3.0 || (now[2] - first[2]).abs() < 0.35) && like(3, 3.0) && like(4, 0.1))
+}
+
+#[test]
+fn a_change_of_a_long_note_is_noticed() {
+    let tone = |deep: f64, fast: f64, swell: f64| {
+        let mut turn = 0.0f64;
+        let x: Vec<f32> = (0..4 * RATE as usize).map(|i| { let s = (std::f64::consts::TAU * fast * i as f64 / RATE as f64).sin(); turn += 440.0 * (deep * s / 1200.0).exp2() / RATE as f64; (0.1 * (1.0 + swell * s) * (std::f64::consts::TAU * turn).sin()) as f32 }).collect();
+        sways(&x, RATE, 440.0)
+    };
+    let (still, shaken) = (tone(0.0, 5.0, 0.0), tone(15.0, 5.5, 0.0));
+    assert!(stays(&still, &still, false) && stays(&shaken, &shaken, false));
+    for (what, first, now) in [("sways later", still, tone(40.0, 5.0, 0.0)), ("swells later", still, tone(0.0, 5.0, 0.05)), ("comes to rest", shaken, still), ("sways less", shaken, tone(8.0, 5.5, 0.0)), ("sways slower", shaken, tone(15.0, 4.9, 0.0))] {
+        assert!(!stays(&first, &now, false), "{what}: {first:?} {now:?}");
+    }
+}
+
 /// A note held for a minute is the same as after two seconds: its level, its pitch and its vibrato. Several players beat against each other
-/// and have no single pitch, so of them only the level is looked at. Less than 3 cents is no vibrato of the pitch.
+/// and have no single pitch, so of them only the level is looked at.
 #[test]
 fn a_long_note_stays_as_it_is() {
     let cases: Vec<_> = all().into_iter().filter(|(f, _)| !matches!(f, PluckedString | ChromaticPercussion)).collect();
@@ -426,9 +447,7 @@ fn a_long_note_stays_as_it_is() {
         let first = after(2);
         let many = matches!((f, m), (StringSection | PipeOrgan, _) | (FreeReed, 0) | (OrchestralBrass, 4) | (Singer, 1));
         for (at, now) in [(30, after(24)), (60, after(26))] {
-            let like = |i: usize, least: f64| first[i] < least || (0.67..1.5).contains(&(now[i] / first[i]));
-            let good = (now[0] - first[0]).abs() < 1.5 && (many || (now[1] - first[1]).abs() < 5.0 && (first[3] < 3.0 || (now[2] - first[2]).abs() < 0.35) && like(3, 3.0) && like(4, 0.1));
-            if !good { wrong.lock().unwrap().push(format!("{f:?} {m} after {at} s (dB, cents, Hz, cents, dB): {now:.2?}, at first {first:.2?}")); }
+            if !stays(&first, &now, many) { wrong.lock().unwrap().push(format!("{f:?} {m} after {at} s (dB, cents, Hz, cents, dB): {now:.2?}, at first {first:.2?}")); }
         }
     });
     let wrong = wrong.into_inner().unwrap();
