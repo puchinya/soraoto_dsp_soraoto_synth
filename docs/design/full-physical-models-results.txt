@@ -39,13 +39,11 @@ FAIL clarinet（クラリネット）
 FAIL oboe（オーボエ）
     noise: dur=  9.8s pk=-16.2dB rms=-26.6dB tail=-82.9dB corr=+0.95 | sat85= 0 sub=-50.0 >10k=-34.3 d3=0.0258(s=0.0008) sus_d2=0.041(p95=0.049) hf3=0.027 crest=20.5 | WARN: SUS_CLICK(d3=0.0245,crest=20.5)
     SUS_CLICK [0.0245, 20.5]: => SUS_CLICK crest: single click (15 ms, 0% of all sound), worst at the release, mostly near 10079 Hz
-    in tune : 88 -15c/1.00/100% at 0.9
-    slurs : 82-88 at 0.3 +73c/-0.07, 87-88 at 0.3 +73c/-0.07, 86-88 at 0.3 +77c/-0.08, 85-88 at 0.3 +73c/-0.06, 84-88 at 0.3 +73c/-0.07, 83-88 at 0.3 +74c/-0.06, 82-87 at 0.3 +44c/0.28, 81-88 at 0.3 +74c/-0.06, 80-88 at 0.3 +74c/-0.06, 79-88 at 0.3 +74c/-0.06, 78-88 at 0.3 +75c/-0.08, 77-88 at 0.3 +73c/-0.06, 77-87 at 0.3 +44c/0.28, 76-88 at 0.3 +75c/-0.07, 75-87 at 0.3 +46c/0.28, 82-88 at 0.95 -18c/1.00, 87-88 at 0.95 -18c/1.00, 86-88 at 0.95 -18c/1.00, 85-88 at 0.95 -18c/1.00, 84-88 at 0.95 -18c/1.00, 83-88 at 0.95 -18c/1.00, 81-88 at 0.95 -18c/1.00, 80-88 at 0.95 -18c/1.00, 79-88 at 0.95 -18c/1.00, 78-88 at 0.95 -18c/1.00, 77-88 at 0.95 -18c/1.00, 76-88 at 0.95 -18c/1.00, tongued 82-88 at 0.3 +75c/-0.05, tongued 86-88 at 0.3 +73c/-0.06, tongued 85-88 at 0.3 +74c/-0.06, tongued 84-88 at 0.3 +75c/-0.05, tongued 83-88 at 0.3 +74c/-0.07, tongued 81-88 at 0.3 +73c/-0.05, tongued 81-87 at 0.3 +44c/0.28, tongued 80-88 at 0.3 +73c/-0.07, tongued 79-88 at 0.3 +74c/-0.06, tongued 78-88 at 0.3 +75c/-0.07, tongued 78-87 at 0.3 +46c/0.28, tongued 77-88 at 0.3 +76c/-0.07, tongued 76-88 at 0.3 +74c/-0.06, tongued 76-87 at 0.3 +44c/0.28, tongued 82-88 at 0.95 -18c/1.00, tongued 87-88 at 0.95 -18c/1.00, tongued 86-88 at 0.95 -18c/1.00, tongued 85-88 at 0.95 -18c/1.00, tongued 84-88 at 0.95 -18c/1.00, tongued 83-88 at 0.95 -18c/1.00, tongued 81-88 at 0.95 -18c/1.00, tongued 80-88 at 0.95 -18c/1.00, tongued 79-88 at 0.95 -18c/1.00, tongued 78-88 at 0.95 -18c/1.00, tongued 77-88 at 0.95 -18c/1.00, tongued 76-88 at 0.95 -18c/1.00
 
 FAIL bassoon（ファゴット）
     noise: dur=  9.8s pk=-15.1dB rms=-25.6dB tail=-77.3dB corr=+0.93 | sat85= 0 sub=-25.6 >10k=-52.1 d3=0.0060(s=0.0002) sus_d2=0.004(p95=0.007) hf3=0.007 crest=15.0 | WARN: SUS_CLICK(d3=0.0052,crest=15.0)
     in tune : 44 +1198c/1.00/29% at 0.7, 44 +0c/1.00/54% at 0.9
-    slurs : tongued 54-43 at 0.3 dips -10dB, tongued 54-42 at 0.3 dips -11dB, tongued 44-40 at 0.7 +12c/1.00
+    slurs : 70-58 at 0.7 +757c/0.68, tongued 54-43 at 0.3 dips -10dB, tongued 54-42 at 0.3 dips -11dB
     allowed: SUS_CLICK [0.0052, 15.0]: 低い音は1周期に1回の鋭い波で鳴るため、波高率だけが大きい。3階差分の絶対値は基準0.045の3分の1以下で、単発のクリック(STEP)はない。
 
 PASS alto_sax（アルトサックス）

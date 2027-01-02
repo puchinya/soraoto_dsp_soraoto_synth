@@ -77,9 +77,11 @@ impl Wind {
     fn blow(&mut self, velocity: f64) {
         let Learnt { ratio, low, high, crest, size, .. } = &self.now; self.crest = crest[0] + (crest[1] - crest[0]) * ((velocity as f32 - 0.65) / 0.3).clamp(0.0, 1.0);
         let velocity = if matches!(self.kind, Pipe | StoppedPipe) { 0.6 } else { velocity };
+        self.loud = velocity as f32;
+        // A reed and a jet sound only from some breath on. Notes softer than that get quieter, with the breath kept just above it.
+        let velocity = if self.plan.way == Way::Lips { velocity } else { velocity.max(0.1) };
         let force = low + (high - low) * velocity as f32;
         let soft = (0.6 - velocity) / 0.4; self.ratio = (ratio[1] + if soft > 0.0 { (ratio[0] - ratio[1]) * soft } else { (ratio[1] - ratio[2]) * soft }) * size * self.bend;
-        self.loud = velocity as f32;
         let v = force; self.force = v;
         self.target = match self.plan.way { Way::Reed => 0.50 + 0.28 * v, Way::Jet => 1.0, Way::Lips => 1.0 + 1.3 * v * v.sqrt() };
     }

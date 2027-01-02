@@ -372,16 +372,21 @@ fn hardness_keeps_the_keys_even() {
     assert!(off.is_empty(), "{off:#?}");
 }
 
-/// No key at the edge of the range fails to speak when it is blown softly.
+/// Every key of the range speaks at its pitch, from the softest breath to the strongest, and no soft one gets lost. Loud brass is uneven by nature:
+/// high notes have less room to grow. The sound checks look at that.
 #[test]
-fn soft_notes_speak_in_the_whole_range() {
-    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.1, 0.3].map(|v| (i, r, v)))).collect();
+fn every_strength_of_breath_speaks() {
+    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.03, 0.1, 0.3, 1.0].map(|v| (i, r, v)))).collect();
     let off = std::sync::Mutex::new(vec![]);
     each(&cases, |&(i, r, v)| {
         let (f, m, (low, high)) = if i < 10 { (Woodwind, i, WOODWINDS[i]) } else { (OrchestralBrass, i - 10, BRASSES[i - 10]) };
-        let levels: Vec<f32> = (low..=high).map(|k| { let mut p = player(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; let x = run(&mut p, n * 7 / 10, 512); level(&x[n * 2 / 5..n * 7 / 10]) }).collect();
+        let levels: Vec<f32> = (low..=high).map(|k| {
+            let mut p = player(f, m, r); p.set(&[m as f32, 0.0, 1.0][..settings(f, m).len()], false); p.note_on(1, k as f32, v, 0); let n = r as usize; let x = run(&mut p, n * 7 / 10, 512); let x = &x[n * 2 / 5..n * 7 / 10];
+            let heard = pitch_check::judge(x, r as f64, k as f64); if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {heard:?}")); }
+            level(x)
+        }).collect();
         let mut sorted = levels.clone(); sorted.sort_by(f32::total_cmp); let usual = sorted[sorted.len() / 2];
-        for (k, l) in (low..=high).zip(&levels) { if *l < usual - 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {l:.0} dB, usually {usual:.0}")); } }
+        for (k, l) in (low..=high).zip(&levels) { if v < 0.5 && *l < usual - 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {l:.0} dB, usually {usual:.0}")); } }
     });
     let mut off = off.into_inner().unwrap(); off.sort();
     assert!(off.is_empty(), "{off:#?}");

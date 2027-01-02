@@ -11,6 +11,8 @@ fn new(kind: Kind, rate: f64) -> Box<Wind> { let mut w = crate::zeroed::<Wind>()
 fn shape(kind: Kind, midi: f64) -> ([Mode; MODES], usize) { let (m, at) = tube(kind, midi); (std::array::from_fn(|i| m.get(i).copied().unwrap_or_default()), at) }
 /// Attacks of a reed that are tried for each way to blow, beyond those of every wind instrument.
 const REEDS: u32 = 24;
+/// Very soft attacks of a reed. A setting that fails one time in eight got through 24 of them, by chance: there are hundreds of keys.
+const SOFT: u64 = 96;
 
 /// A wind instrument with the notes that its player has practised.
 pub struct Player { wind: Box<Wind>, rate: f64, pub table: Vec<Learnt> }
@@ -99,11 +101,14 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             let ideal = 0.12 * ((v - 0.6) * 2.0).exp2_s();
             wrong += unsteady + cents(p, f).abs().min(1000.0) + (cents(p, f).abs() - 6.0).max(0.0) * 40.0 + (0.97 - sure).max(0.0) * 600.0 + ((level.max(1e-5) / ideal).log2_s().abs() - 1.0).max(0.0) * 60.0;
         }
-        // Too little breath does not move a reed at all. The softest note must still speak, so the player finds a way with enough of it.
-        if plan(kind).way == Way::Reed { for (v, seed) in [(0.1, 51), (0.2, 52), (0.3, 53)] {
+        // Too little breath does not move a reed at all. The softest note must still speak, and not an octave
+        // higher now and then, so the player finds a way with enough of it.
+        if plan(kind).way == Way::Reed { for (v, seed) in [(0.2, 52), (0.3, 53)].into_iter().chain((60..60 + SOFT).map(|s| ([0.03, 0.1][s as usize % 2], s))) {
             if wrong >= best.0 { break; }
-            let (.., level, _) = hear(&t, v, 0x77 * seed);
-            if level < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 { wrong += 200.0; }
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * seed); w.note(&t, v, false);
+            let x: Vec<f32> = (0..(0.7 * rate) as usize).map(|_| w.next()).collect(); let x = &x[(0.3 * rate) as usize..];
+            // Judged moment by moment, as the sound checks do: it must not reach its pitch late either.
+            if rms(x) < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 || pitch_check::judge(x, rate, midi as f64).fault.is_some() { wrong += 200.0; }
         } }
         // A reed starts in another register now and then, by the chance of its breath: only many attacks show how often.
         if plan(kind).way == Way::Reed { for i in 0..REEDS {

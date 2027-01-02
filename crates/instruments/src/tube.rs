@@ -98,8 +98,8 @@ pub fn tube(k: Kind, midi: f64) -> (Vec<Mode>, usize) {
     };
     match p.way {
         Way::Reed => {
-            // A clarinet goes on with the fifth partial above the twelfth, a saxophone with the third.
-            let at = if midi < p.second { 0 } else if k == Clarinet && midi > 83.5 || k == AltoSax && midi > 77.5 { 2 } else { 1 };
+            // A clarinet goes on with the fifth partial above the twelfth, a saxophone with the third, and an oboe too, from C#6 up.
+            let at = if midi < p.second { 0 } else if k == Clarinet && midi > 83.5 || k == AltoSax && midi > 77.5 || k == Oboe && midi > 84.5 { 2 } else { 1 };
             let low = f / ([0.0, p.jump, if k == Clarinet { 28.0 } else { 19.0 }][at] / 12.0f64).exp2_s();
             let shape = |l: f64| { let mut s = vec![]; if p.mouth.1 > 0.0 { s.push((p.mouth.1, p.mouth.0)); } if p.grow == 0.0 { s.push((l, p.r0)); } else { cone(&mut s, l, p.r0, p.r0 + l * p.grow); } s };
             let mut m = fit(&shape, if p.grow == 0.0 { C / (4.0 * low) } else { C / (2.0 * low) * 0.8 }, false, 0, low, 12000.0);
