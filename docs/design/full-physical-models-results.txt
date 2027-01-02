@@ -42,7 +42,6 @@ FAIL oboe（オーボエ）
 
 FAIL bassoon（ファゴット）
     noise: dur=  9.8s pk=-15.1dB rms=-25.6dB tail=-77.3dB corr=+0.93 | sat85= 0 sub=-25.6 >10k=-52.1 d3=0.0060(s=0.0002) sus_d2=0.004(p95=0.007) hf3=0.007 crest=15.0 | WARN: SUS_CLICK(d3=0.0052,crest=15.0)
-    in tune : 44 +1198c/1.00/29% at 0.7, 44 +0c/1.00/54% at 0.9
     slurs : 70-58 at 0.7 +757c/0.68, tongued 54-43 at 0.3 dips -10dB, tongued 54-42 at 0.3 dips -11dB
     allowed: SUS_CLICK [0.0052, 15.0]: 低い音は1周期に1回の鋭い波で鳴るため、波高率だけが大きい。3階差分の絶対値は基準0.045の3分の1以下で、単発のクリック(STEP)はない。
 

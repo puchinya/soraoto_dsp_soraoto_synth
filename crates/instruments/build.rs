@@ -31,7 +31,7 @@ fn main() {
             for (out, rate) in skills.iter_mut().zip(rates) {
                 let n = &rows.iter().find(|r| (r.0, r.1, r.2) == (&name, rate, midi)).unwrap().3;
                 let (d, f) = (|i: usize| f64::from_bits(n[i]), |i: usize| f32::from_bits(n[i] as u32));
-                writeln!(out, "Skill {{ ratio: {:?}, level: {:?}, lips: {:?}, low: {:?}, high: {:?}, crest: {:?} }},", [d(0), d(1), d(2)], f(3), f(4), f(5), f(6), [f(7), f(8)]).unwrap();
+                writeln!(out, "Skill {{ ratio: {:?}, level: {:?}, lips: {:?}, low: {:?}, high: {:?}, crest: {:?}, bent: {:?} }},", [d(0), d(1), d(2)], f(3), f(4), f(5), f(6), [f(7), f(8)], [f(9), f(10), f(11), f(12)]).unwrap();
             }
         }
     }

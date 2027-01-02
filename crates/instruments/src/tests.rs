@@ -353,6 +353,41 @@ fn more_breath_does_not_bend_a_note() {
 const WOODWINDS: [(i32, i32); 10] = [(50, 89), (58, 88), (34, 72), (49, 80), (44, 75), (60, 93), (74, 103), (72, 96), (62, 86), (60, 91)];
 const BRASSES: [(i32, i32); 4] = [(54, 82), (40, 72), (41, 77), (28, 58)];
 
+/// Every key of the winds with its range, at both rates and some strengths.
+fn winds(strengths: &[f32]) -> Vec<(Family, usize, (i32, i32), i32, f32, f32)> {
+    let all = WOODWINDS.into_iter().enumerate().map(|(m, r)| (Woodwind, m, r)).chain(BRASSES.into_iter().enumerate().map(|(m, r)| (OrchestralBrass, m, r)));
+    all.flat_map(|(f, m, range)| (range.0..=range.1).flat_map(move |k| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| strengths.iter().map(move |v| (f, m, range, k, r, *v))))).collect()
+}
+fn plain(f: Family, m: usize, rate: f32) -> Box<Player> { let mut p = player(f, m, rate); p.set(&[m as f32, 0.0, 1.0][..settings(f, m).len()], false); p }
+
+/// A note that is held does not turn into another one.
+#[test]
+fn a_held_note_keeps_its_pitch() {
+    let off = std::sync::Mutex::new(vec![]);
+    each(&winds(&[0.1, 0.3, 0.5, 0.7, 1.0]), |&(f, m, _, k, r, v)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; let x = run(&mut p, 3 * n, 512);
+        let heard = pitch_check::judge(&x[n * 5 / 2..3 * n], r as f64, k as f64); if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {heard:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// A bend by a whole tone arrives where it should, and comes back.
+#[test]
+fn a_bend_arrives_and_comes_back() {
+    let cases: Vec<_> = winds(&[0.1, 0.6]).into_iter().flat_map(|c| [-2.0f32, 2.0].map(move |b| (c, b))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, (low, high), k, r, v), by)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; run(&mut p, n * 3 / 10, 512);
+        let mut glide = |from: f32, to: f32| { for i in 1..=10 { p.express(1, 1, from + (to - from) * i as f32 / 10.0); run(&mut p, n / 100, 512); } run(&mut p, n * 3 / 20, 512); let x = run(&mut p, n * 3 / 10, 512); pitch_check::judge(&x[..n * 3 / 10], r as f64, (k as f32 + to) as f64) };
+        let (there, back) = (glide(0.0, by), glide(by, 0.0));
+        if there.fault.is_some() && (low..=high).contains(&(k + by as i32)) { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, by {by}: {there:?}")); }
+        if back.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, back from {by}: {back:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
 /// The ends of `chromatic_percussion_hardness`.
 const HARD: (f32, f32) = (0.6, 16.0);
 /// With a setting at either end, the keys stay as even as the sound checks ask, and none gets lost.

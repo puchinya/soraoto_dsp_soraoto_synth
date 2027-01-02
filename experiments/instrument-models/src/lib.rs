@@ -3,7 +3,7 @@
 pub mod measure;
 pub use soraoto_synth_instruments::{Family, Player, bars, free, half, hands, plucked, same, strings, violin, voice};
 /// The winds with players who practise, for instruments and notes that are not in the table of the product yet.
-pub mod wind { pub use soraoto_synth_instruments::{kinds::*, practise::{parse, remember, Player as Wind}, wind::{four, Learnt, Wind as Alone}}; }
+pub mod wind { pub use soraoto_synth_instruments::{kinds::*, practise::{parse, remember, FRESH, Player as Wind}, wind::{four, Learnt, Wind as Alone}}; }
 
 use core::ptr::{addr_of, addr_of_mut};
 use soraoto_synth_acoustic_guitar::{AcousticGuitar, PARAMS};
