@@ -372,10 +372,10 @@ fn a_held_note_keeps_its_pitch() {
     assert!(off.is_empty(), "{off:#?}");
 }
 
-/// A bend by a whole tone arrives where it should, and comes back.
+/// A bend by a semitone or a whole tone arrives where it should, and comes back.
 #[test]
 fn a_bend_arrives_and_comes_back() {
-    let cases: Vec<_> = winds(&[0.1, 0.6]).into_iter().flat_map(|c| [-2.0f32, 2.0].map(move |b| (c, b))).collect();
+    let cases: Vec<_> = winds(&[0.1, 0.3, 0.6]).into_iter().flat_map(|c| [-2.0f32, -1.0, 1.0, 2.0].map(move |b| (c, b))).filter(|(c, b)| b.abs() > 1.0 || c.5 == 0.3).collect();
     let off = std::sync::Mutex::new(vec![]);
     each(&cases, |&((f, m, (low, high), k, r, v), by)| {
         let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; run(&mut p, n * 3 / 10, 512);
@@ -383,6 +383,24 @@ fn a_bend_arrives_and_comes_back() {
         let (there, back) = (glide(0.0, by), glide(by, 0.0));
         if there.fault.is_some() && (low..=high).contains(&(k + by as i32)) { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, by {by}: {there:?}")); }
         if back.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, back from {by}: {back:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Beyond the range that it is made for, a wind instrument becomes one of another size. There too a bend moves a note by as much as it should, and the
+/// note stays as loud as it was.
+#[test]
+fn a_bend_moves_notes_beyond_the_range() {
+    let cases: Vec<_> = winds(&[0.3, 0.6]).into_iter().filter(|c| c.4 > 44_100.0 && c.3 == c.2.0).flat_map(|c| (c.2.0 - 12..c.2.0).chain(c.2.1 + 1..=c.2.1 + 5).flat_map(move |k| [-2.0f32, 2.0].map(move |by| (c, k, by)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, _, _, r, v), k, by)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; run(&mut p, n / 2, 512);
+        let mut hear = |to: f32, wait: usize| { p.express(1, 1, to); run(&mut p, wait, 512); let x = run(&mut p, n / 2, 512); let x = &x[..n / 2]; (pitch_check::judge(x, r as f64, (k as f32 + to) as f64), pitch_check::rms(x)) };
+        let ((was, loud), (is, loud_then)) = (hear(0.0, 0), hear(by, n * 3 / 10));
+        let quieter = 20.0 * libm::log10(loud / loud_then.max(1e-9));
+        // A note that is no clear tone there without a bend has no pitch to compare.
+        if was.periodic > pitch_check::PERIODIC && ((is.cents - was.cents).abs() > pitch_check::CENTS || is.periodic < pitch_check::PERIODIC || is.share < pitch_check::SHARE) || quieter > 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k}, velocity {v}, by {by}: {was:?}, then {is:?}, {quieter:.1} dB quieter")); }
     });
     let mut off = off.into_inner().unwrap(); off.sort();
     assert!(off.is_empty(), "{off:#?}");
@@ -411,7 +429,7 @@ fn hardness_keeps_the_keys_even() {
 /// high notes have less room to grow. The sound checks look at that.
 #[test]
 fn every_strength_of_breath_speaks() {
-    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.03, 0.1, 0.3, 1.0].map(|v| (i, r, v)))).collect();
+    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.03, 0.1, 0.2, 0.3, 1.0].map(|v| (i, r, v)))).collect();
     let off = std::sync::Mutex::new(vec![]);
     each(&cases, |&(i, r, v)| {
         let (f, m, (low, high)) = if i < 10 { (Woodwind, i, WOODWINDS[i]) } else { (OrchestralBrass, i - 10, BRASSES[i - 10]) };

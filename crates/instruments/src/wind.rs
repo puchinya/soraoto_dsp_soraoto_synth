@@ -18,9 +18,6 @@ pub struct Learnt {
     pub ratio: [f64; 3], pub level: f32, pub lips: f32, pub low: f32, pub high: f32,
     /// How fast a lasting wave rises in the middle and hard, per second and unit of breath (lips).
     pub crest: [f32; 2], pub good: bool,
-    /// What the player adds by ear to the tube of a reed when a note is bent by two semitones, as a factor: down and up when
-    /// blown softly, down and up in the middle.
-    pub bent: [f32; 4],
     /// A note beyond those that were practised is played on an instrument of another size: the factor on all its frequencies.
     pub size: f64,
 }
@@ -46,7 +43,7 @@ pub struct Wind {
     /// the note die in another register, where the valve is half open or the throat does not fit them.
     pub slur: [f32; 5],
     /// Samples until the tongue has closed the reed, and how far the tongue lets it open.
-    long: f32, long_now: f32, closing: u32, next_note: Option<(Learnt, f64)>, gate: f32, puff: f32, pub plain: bool, due: f32, sent: f32, pub most: f32, calm: f32, ahead: [f32; 1024], crest: f32, crest_now: f32, falls: bool, wall: [f32; 3],
+    long: f32, long_now: f32, closing: u32, next_note: Option<(Learnt, f64)>, gate: f32, puff: f32, /** How far the reed swings in a sample, as an angle. */ reed: f32, pub plain: bool, due: f32, sent: f32, pub most: f32, calm: f32, ahead: [f32; 1024], crest: f32, crest_now: f32, falls: bool, wall: [f32; 3],
     /// What the steps need again and again.
     fixed: Fixed, known: [Known; 2],
     lead: f32, lips_now: f32, turn: f32, pub astray: f32, flow: f32, flow_now: f32, place: usize, was_hz: f64, order: [usize; 4 * LANES], sharing: u32, share: (usize, (f32, f32), (f32, f32), f32),
@@ -85,13 +82,10 @@ impl Wind {
         let velocity = if self.plan.way == Way::Lips { velocity } else { velocity.max(0.1) };
         let force = low + (high - low) * velocity as f32;
         let soft = (0.6 - velocity) / 0.4; self.ratio = (ratio[1] + if soft > 0.0 { (ratio[0] - ratio[1]) * soft } else { (ratio[1] - ratio[2]) * soft }) * size;
-        // A reed follows the wave after a time that stays the same, which makes the period longer than that of the tube. The tube of a bent note must
-        // change by more than the note, so that the two together are right.
-        self.ratio *= if self.plan.way == Way::Reed && self.bend != 1.0 {
-            // Near the pitch of the reed itself it follows later still: there the player listens.
-            let semitones = 12.0 * self.bend.log2_s(); let way = (semitones > 0.0) as usize; let [soft, middle] = [0, 2].map(|i| (self.now.bent[i + way] as f64).log2_s());
-            ((soft + (middle - soft) * ((velocity - 0.1) / 0.5).clamp(0.0, 1.0)) * (semitones.abs() / 2.0).min(2.0)).exp2_s() / (1.0 + self.ratio * (1.0 / self.bend - 1.0))
-        } else { self.bend };
+        self.ratio *= self.bend;
+        // To bend a note the player presses the reed more or less with the lips, and its own pitch moves with that of the tube. An instrument of another
+        // size has a reed of that size. Faster than this the sum of its steps would not follow it.
+        self.reed = ((TAU * self.plan.reed_hz) as f32 * (1.0 / self.rate as f32) * (size * self.bend) as f32).min(0.5);
         let v = force; self.force = v;
         self.target = match self.plan.way { Way::Reed => 0.50 + 0.28 * v, Way::Jet => 1.0, Way::Lips => 1.0 + 1.3 * v * v.sqrt() };
     }
@@ -227,7 +221,7 @@ impl Wind {
                 let delta = s * s * e.signum();
                 let flow = zeta * open * s * e.signum();
                 let (_, out) = self.air.process(flow);
-                let w = (TAU * p.reed_hz) as f32 * dt;
+                let w = self.reed;
                 let push = -delta - self.x - self.v / p.reed_q as f32;
                 self.v += w * push; self.x += w * self.v;
                 // Against the mouthpiece it stops.

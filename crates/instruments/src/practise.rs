@@ -11,8 +11,8 @@ fn new(kind: Kind, rate: f64) -> Box<Wind> { let mut w = crate::zeroed::<Wind>()
 fn shape(kind: Kind, midi: f64) -> ([Mode; MODES], usize) { let (m, at) = tube(kind, midi); (std::array::from_fn(|i| m.get(i).copied().unwrap_or_default()), at) }
 /// Attacks of a reed that are tried for each way to blow, beyond those of every wind instrument.
 const REEDS: u32 = 24;
-/// Very soft attacks of a reed. A setting that fails one time in eight got through 24 of them, by chance: there are hundreds of keys.
-const SOFT: u64 = 96;
+/// Soft attacks of a reed. A setting that fails one time in eight got through 24 of them, by chance: there are hundreds of keys.
+const SOFT: u64 = 144;
 /// Notes of a reed that are held for three seconds. Each is judged four times on its way, which finds more than many notes judged at their end.
 const HELD: u64 = 48;
 /// The highest key that a reed is made for.
@@ -59,16 +59,6 @@ fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
         for _ in 0..(0.5 * rate) as usize { w.next(); } w.most = 0.0; for _ in 0..(0.2 * rate) as usize { w.next(); }
         w.most / w.target * w.rate as f32 });
     }
-    // The player listens to the bent note and puts right what is left.
-    t.bent = [1.0; 4];
-    if plan(kind).way == Way::Reed { for (i, (v, by)) in [(0.1, -2.0f64), (0.1, 2.0), (0.6, -2.0), (0.6, 2.0)].into_iter().enumerate() { for _ in 0..4 {
-        // Beyond its range a reed has no good pitch to find, and a longer way there throws it into another register.
-        if midi + by as i32 > top(kind) { break; }
-        let mut w = new(kind, rate); w.plain = true; w.note(&t, v, false); listen(&mut w, 0.3); glide(&mut w, v, 0.0, by); listen(&mut w, 0.15);
-        let heard = pitch_check::judge(&listen(&mut w, 0.25), rate, midi as f64 + by);
-        if heard.periodic < 0.95 || heard.cents.abs() > 60.0 { break; }
-        t.bent[i] *= (-heard.cents / 1200.0).exp2_s() as f32;
-    } } }
     t
 }
 /// The next so many seconds.
@@ -78,7 +68,7 @@ fn glide(w: &mut Wind, velocity: f64, from: f64, to: f64) { for i in 1..=75 { w.
 fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
     let (modes, at) = shape(kind, midi as f64);
     let f = 440.0 * ((midi as f64 - 69.0) / 12.0).exp2_s();
-    let first = Learnt { midi, modes, at, size: 1.0, ratio: [1.0; 3], level: 1.0, lips: 0.84, low: 0.0, high: 1.0, crest: [1.0; 2], bent: [1.0; 4], good: false };
+    let first = Learnt { midi, modes, at, size: 1.0, ratio: [1.0; 3], level: 1.0, lips: 0.84, low: 0.0, high: 1.0, crest: [1.0; 2], good: false };
     let hear_from = |t: &Learnt, v: f64, seed: u32, astray: f64| {
         let mut w = new(kind, rate);
         w.plain = true; w.rng = Rng::new(seed as u64); w.astray = (astray / 12.0).exp2_s() as f32;
@@ -137,9 +127,9 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             for (v, by) in [(0.1, 2.0), (0.1, -2.0), (0.6, 2.0), (0.6, -2.0)] {
                 if wrong >= best.0 { break; }
                 let mut w = new(kind, rate); w.plain = true; w.note(&t, v, false); listen(&mut w, 0.3); glide(&mut w, v, 0.0, by); listen(&mut w, 0.1);
-                // Within the range of the instrument it also has to arrive. How well it is in tune there comes later.
+                // Within the range of the instrument it also has to arrive.
                 let there = pitch_check::judge(&listen(&mut w, 0.25), rate, midi as f64 + by);
-                if midi + by as i32 <= top(kind) && (there.periodic < 0.95 || there.cents.abs() > 60.0) { wrong += 200.0; }
+                if midi + by as i32 <= top(kind) && there.fault.is_some() { wrong += 200.0; }
                 glide(&mut w, v, by, 0.0); listen(&mut w, 0.15);
                 if pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
             }
@@ -173,7 +163,7 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
         }
         // Too little breath does not move a reed at all. The softest note must still speak, and not an octave
         // higher now and then, so the player finds a way with enough of it.
-        if plan(kind).way == Way::Reed { for (v, seed) in [(0.2, 52), (0.3, 53)].into_iter().chain((60..60 + SOFT).map(|s| ([0.03, 0.1][s as usize % 2], s))) {
+        if plan(kind).way == Way::Reed { for (v, seed) in [(0.3, 53)].into_iter().chain((60..60 + SOFT).map(|s| ([0.03, 0.1, 0.2][s as usize % 3], s))) {
             if wrong >= best.0 { break; }
             let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * seed); w.note(&t, v, false);
             let x: Vec<f32> = (0..(0.7 * rate) as usize).map(|_| w.next()).collect(); let x = &x[(0.3 * rate) as usize..];
@@ -224,13 +214,13 @@ fn kept(kind: Kind, rate: f64, midi: i32) -> Learnt {
     // All numbers as their bits, and a last word that shows that the file is whole.
     if let Ok(text) = std::fs::read_to_string(&file) {
         let n: Vec<u64> = text.split_whitespace().filter_map(|w| u64::from_str_radix(w, 16).ok()).collect();
-        if let [a, b, c, level, lips, low, high, middle, hard, b0, b1, b2, b3, good, WHOLE] = n[..] {
+        if let [a, b, c, level, lips, low, high, middle, hard, good, WHOLE] = n[..] {
             let (modes, at) = shape(kind, midi as f64); let f = |x: u64| f32::from_bits(x as u32);
-            return Learnt { midi, modes, at, size: 1.0, ratio: [a, b, c].map(f64::from_bits), level: f(level), lips: f(lips), low: f(low), high: f(high), crest: [f(middle), f(hard)], bent: [f(b0), f(b1), f(b2), f(b3)], good: good == 1 };
+            return Learnt { midi, modes, at, size: 1.0, ratio: [a, b, c].map(f64::from_bits), level: f(level), lips: f(lips), low: f(low), high: f(high), crest: [f(middle), f(hard)], good: good == 1 };
         }
     }
     let t = practise(kind, rate, midi);
-    let n = [t.ratio[0].to_bits(), t.ratio[1].to_bits(), t.ratio[2].to_bits(), t.level.to_bits() as u64, t.lips.to_bits() as u64, t.low.to_bits() as u64, t.high.to_bits() as u64, t.crest[0].to_bits() as u64, t.crest[1].to_bits() as u64, t.bent[0].to_bits() as u64, t.bent[1].to_bits() as u64, t.bent[2].to_bits() as u64, t.bent[3].to_bits() as u64, t.good as u64, WHOLE];
+    let n = [t.ratio[0].to_bits(), t.ratio[1].to_bits(), t.ratio[2].to_bits(), t.level.to_bits() as u64, t.lips.to_bits() as u64, t.low.to_bits() as u64, t.high.to_bits() as u64, t.crest[0].to_bits() as u64, t.crest[1].to_bits() as u64, t.good as u64, WHOLE];
     // Another program may read or write the same note now, so the file appears only when it is whole.
     let new = dir.join(format!("{kind:?}-{rate}-{midi}.{}.{:?}", std::process::id(), std::thread::current().id()));
     if std::fs::write(&new, n.map(|n| format!("{n:x}")).join(" ")).is_ok() { let _ = std::fs::rename(&new, &file); }

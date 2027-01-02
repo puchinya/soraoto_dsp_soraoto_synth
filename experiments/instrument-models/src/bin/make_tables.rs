@@ -27,12 +27,12 @@ fn main() {
     let jobs: Vec<(Kind, f64, i32)> = Kind::ALL.into_iter().filter(|k| wanted.is_empty() || wanted.contains(&format!("{k:?}"))).flat_map(|k| keys(k).flat_map(move |n| [44_100.0, 48_000.0].map(|r| (k, r, n)))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) { s.spawn(|| while let Some(&(k, r, n)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { Wind::new(k, r).practise(&[n]); }); });
-    let mut out = String::from("# Written by `cargo run --release --bin make_tables` in experiments/instrument-models. Do not edit by hand.\n# Instrument, rate of the model, key, and as bits: how much shorter the tube is (soft, middle, hard), level, lips, least and most breath, steepness (middle, hard), what a bend of two semitones adds (down and up softly, down and up in the middle).\n");
+    let mut out = String::from("# Written by `cargo run --release --bin make_tables` in experiments/instrument-models. Do not edit by hand.\n# Instrument, rate of the model, key, and as bits: how much shorter the tube is (soft, middle, hard), level, lips, least and most breath, steepness (middle, hard).\n");
     for k in Kind::ALL { for (rate, inner) in [44_100.0, 48_000.0].into_iter().zip(k.rates()) {
         if !wanted.is_empty() && !wanted.contains(&format!("{k:?}")) { for l in kept.lines().filter(|l| l.starts_with(&format!("{k:?} {inner} "))) { out += l; out += "\n"; } continue; }
         let mut w = Wind::new(k, rate); w.practise(&keys(k).collect::<Vec<_>>());
         for t in &w.table {
-            write!(out, "{k:?} {inner} {}", t.midi).unwrap(); for x in t.ratio { write!(out, " {:x}", x.to_bits()).unwrap(); } for x in [t.level, t.lips, t.low, t.high, t.crest[0], t.crest[1], t.bent[0], t.bent[1], t.bent[2], t.bent[3]] { write!(out, " {:x}", x.to_bits()).unwrap(); } out.push('\n');
+            write!(out, "{k:?} {inner} {}", t.midi).unwrap(); for x in t.ratio { write!(out, " {:x}", x.to_bits()).unwrap(); } for x in [t.level, t.lips, t.low, t.high, t.crest[0], t.crest[1]] { write!(out, " {:x}", x.to_bits()).unwrap(); } out.push('\n');
             if !t.good { println!("{k:?} at {rate} Hz does not speak well: {}", t.midi); }
         }
         println!("{k:?} at {rate} Hz: {} notes", w.table.len());

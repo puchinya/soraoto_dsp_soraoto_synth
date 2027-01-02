@@ -57,6 +57,7 @@ python3 ../../tools/check_sounds.py
 | `probe_section` | 合奏の奏者1人ずつの音程 |
 | `probe_tremolo` | トレモロの濁りと基音の大きさ。`scan`で弓の使い方を探す |
 | `body`、`width` | 胴の響き、WAVの広がりと雑音 |
+| `examples/reed_slurs.rs` | リード5種の、1オクターブまでの全部のスラーを何度も弾き、まれに外れるものを数える |
 | `examples/floor.rs` | 和音12回の平均での雑音と広がり |
 
 管楽器は、音ごとに唇の強さ、息の範囲、管の長さを前もって練習（`learn`）します。製品は、その結果を表（`crates/instruments/winds.txt`）から読みます。管楽器、擦弦、撥弦の計算を変えたら、次のコマンドで表を作り直します。
