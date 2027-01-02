@@ -145,6 +145,7 @@ pub fn remember() {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     [include_str!("wind.rs"), include_str!("bore.rs"), include_str!("practise.rs"), include_str!("kinds.rs"), include_str!("tube.rs"), include_str!("same.rs"), include_str!("half.rs"),
+        include_str!("sine.rs"), include_str!("tanh.rs"), include_str!("wind/four.rs"),
         include_str!("../../plucked-string-core/src/math.rs"), include_str!("../../plucked-string-core/src/simd.rs"),
         include_str!("../../../tools/pitch-check/src/lib.rs"), include_str!("../../../Cargo.lock").split("name = \"libm\"").nth(1).and_then(|s| s.split("[[").next()).unwrap_or("")].hash(&mut h);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/practice/{:016x}", h.finish()));

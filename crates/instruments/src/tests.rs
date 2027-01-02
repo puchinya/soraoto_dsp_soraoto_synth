@@ -369,8 +369,8 @@ fn reeds_come_to_rest_at_every_rate() {
 /// The largest edge: how far a sample lies off the curve through its neighbours.
 fn edge(x: &[f32]) -> f32 { x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 * x[3] + 6.0 * x[2] - 4.0 * x[1] + x[0]).abs())) }
 
-/// A stop, a vowel or a vibrato that is switched from one end to the other, and to nothing, while a note lasts: no sharper edges than the sound
-/// has before or after. An edge 40 dB below the note is not heard.
+/// A stop, a vowel or a vibrato that is switched from one end to the other, and to nothing, while a note lasts: no edge that is
+/// more than 5 times as sharp as those before or after. An edge 40 dB below the note is not heard.
 #[test]
 fn a_setting_does_not_click() {
     let cases: Vec<_> = all().into_iter().filter(|(f, _)| *f != PluckedString).flat_map(|(f, m)| {
@@ -392,6 +392,44 @@ fn a_setting_does_not_click() {
         x.extend(&run(&mut p, 2 * part, 128)[..2 * part]);
         let (before, during, after) = (edge(&x[..part]), edge(&x[part - 4..2 * part]), edge(&x[2 * part..]));
         if during > 5.0 * before.max(after) && during > 0.01 * loud { wrong.lock().unwrap().push(format!("{f:?} {m} at {rate}, setting {i} from {from} to {to}: {:.1} times", during / before.max(after))); }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Level in dB, pitch in cents, how fast the pitch sways, and how deep the pitch and the level do, in a part of a note.
+fn sways(x: &[f32], rate: f32, hz: f64) -> [f64; 5] {
+    let step = (0.02 * rate) as usize;
+    // The pitch of each part is how fast the lowest partial turns.
+    let turn = |x: &[f32]| x.iter().enumerate().fold((0.0, 0.0), |(a, b), (i, v)| { let (w, t) = (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / x.len() as f64).cos(), std::f64::consts::TAU * hz * i as f64 / rate as f64); (a + w * *v as f64 * t.cos(), b - w * *v as f64 * t.sin()) });
+    let parts: Vec<_> = x.windows(3 * step).step_by(step).map(turn).collect();
+    let on = std::f64::consts::TAU * hz * step as f64 / rate as f64;
+    let cents: Vec<f64> = parts.windows(2).map(|p| { let d = p[1].1.atan2(p[1].0) - p[0].1.atan2(p[0].0) - on; let off = (d + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI; 1200.0 * (1.0 + off / (std::f64::consts::TAU * hz * 0.02)).log2() }).collect();
+    let loud: Vec<f64> = x.chunks_exact(step).map(|x| pitch_check::rms(x).max(1e-9).log10() * 20.0).collect();
+    let mean = |y: &[f64]| y.iter().sum::<f64>() / y.len() as f64;
+    let deep = |y: &[f64]| { let m = mean(y); (2.0 * y.iter().map(|v| (v - m).powi(2)).sum::<f64>() / y.len() as f64).sqrt() };
+    let fast = |y: &[f64]| { let m = mean(y); (30..=90).map(|h| { let h = h as f64 * 0.1; let (a, b) = y.iter().enumerate().fold((0.0, 0.0), |(a, b), (i, v)| { let t = std::f64::consts::TAU * h * 0.02 * i as f64; (a + (v - m) * t.cos(), b + (v - m) * t.sin()) }); (a.hypot(b), h) }).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m }).1 };
+    [mean(&loud), mean(&cents), fast(&cents), deep(&cents), deep(&loud)]
+}
+
+/// A note held for a minute is the same as after two seconds: its level, its pitch and its vibrato. Several players beat against each other
+/// and have no single pitch, so of them only the level is looked at. Less than 3 cents is no vibrato of the pitch.
+#[test]
+fn a_long_note_stays_as_it_is() {
+    let cases: Vec<_> = all().into_iter().filter(|(f, _)| !matches!(f, PluckedString | ChromaticPercussion)).collect();
+    let wrong = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(f, m)| {
+        let mut p = player(f, m, RATE);
+        p.note_on(1, key(f, m), 0.7, 0);
+        let (n, hz) = (RATE as usize, 440.0 * ((key(f, m) as f64 - 69.0) / 12.0).exp2());
+        let mut after = |wait: usize| { run(&mut p, wait * n, 128); sways(&run(&mut p, 4 * n, 128)[..4 * n], RATE, hz) };
+        let first = after(2);
+        let many = matches!((f, m), (StringSection | PipeOrgan, _) | (FreeReed, 0) | (OrchestralBrass, 4) | (Singer, 1));
+        for (at, now) in [(30, after(24)), (60, after(26))] {
+            let like = |i: usize, least: f64| first[i] < least || (0.67..1.5).contains(&(now[i] / first[i]));
+            let good = (now[0] - first[0]).abs() < 1.5 && (many || (now[1] - first[1]).abs() < 5.0 && (first[3] < 3.0 || (now[2] - first[2]).abs() < 0.35) && like(3, 3.0) && like(4, 0.1));
+            if !good { wrong.lock().unwrap().push(format!("{f:?} {m} after {at} s (dB, cents, Hz, cents, dB): {now:.2?}, at first {first:.2?}")); }
+        }
     });
     let wrong = wrong.into_inner().unwrap();
     assert!(wrong.is_empty(), "{wrong:#?}");

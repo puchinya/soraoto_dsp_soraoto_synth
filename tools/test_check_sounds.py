@@ -3,6 +3,7 @@
 fails: `python3 tools/test_check_sounds.py`."""
 import contextlib
 import io
+import os
 import re
 import sys
 
@@ -74,6 +75,17 @@ NEEDED = {
 }
 
 
+def compiler_from(folder):
+    """What counts as the compiler when the checks are started in `folder`."""
+    here, check_sounds.compilers = os.getcwd(), b""
+    os.chdir(folder)
+    try:
+        check_sounds.total([])
+        return check_sounds.compilers
+    finally:
+        os.chdir(here)
+
+
 def other_evidence(file):
     """Whether everything is run again when `file` changes."""
     path, read, before = check_sounds.ROOT / file, check_sounds.Path.read_bytes, evidence.everything()
@@ -85,7 +97,7 @@ def other_evidence(file):
 
 
 failed = 0
-for file in ("metadata/archive/docs/guide.md", "metadata/presets.json", "crates/instruments/src/tests.rs", "tests/plugin/sounds.json", "rust-toolchain.toml", "tools/evidence.py"):
+for file in ("metadata/archive/docs/guide.md", "LICENSE", "metadata/presets.json", "crates/instruments/src/tests.rs", "tests/plugin/sounds.json", "rust-toolchain.toml", "tools/evidence.py"):
     good = other_evidence(file)
     failed += not good
     print(f"{'PASS' if good else 'FAIL'} a change of {file} asks for new evidence")
@@ -96,6 +108,10 @@ for file, needed in NEEDED.items():
 for what, good in {
     "a file that no model is known to use counts for all": altered(MODELS + "unheard_of.rs", "pub fn x() {}") == ALL,
     "a change of the free reeds leaves the others as they were found": altered(MODELS + "free.rs") == {"free"},
+    # `table.rs` and `build.rs` only hand over what was practised before.
+    "what is practised is named after all that it is made of": {check_sounds.Path(n).name for n in check_sounds.made_of()["wind"] if n.endswith(".rs")} - {"table.rs", "build.rs"}
+    <= set(re.findall(r'include_str!\("(?:\w+/)?(\w+\.rs)"\)', (check_sounds.ROOT / MODELS / "practise.rs").read_text("utf-8"))),
+    "the compiler is asked in the folder of this repository": compiler_from("/") == compiler_from(check_sounds.ROOT),
     "every sound has its model": sorted(n for names in check_sounds.PLAYED.values() for n in names.split()) == sorted(check_sounds.sounds()),
 }.items():
     failed += not good

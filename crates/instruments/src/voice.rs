@@ -14,7 +14,7 @@ const SHAPES: [[f32; 16]; 5] = [
 const MOST: usize = 96;
 /// At this rate the losses of one sample were set.
 const SET_AT: f32 = 96000.0;
-pub struct Singers { /** The logarithms of `SHAPES`. */ shapes: [[f32; 16]; 5], rate: f32, /** What is left after one sample at the folds and in the tube, and how quickly the lips, the hiss and the sound outside follow. */ rub: [f32; 2], quick: [f32; 4], /** One singer alone, for checks. */ pub only: Option<usize>, n: usize, right: [V; MOST], left: [V; MOST], k: [V; MOST], k_to: [V; MOST], area0: V, /** Where it glides to. */ area0_to: V, lip: V, last: [V; 2], phase: [f32; 4], tune: [f32; 4], wander: [f32; 4], hz: f32, hz_to: f32, on: bool, breath: f32, loud: f32, t: f32, rng: [Rng; 4], /** Samples from one look at the slow changes to the next, and how loud a grain of noise is at this rate. */ every: u32, grain: f32, /** 1 for each singer. */ sings: V, sine: Sine, vowel: f32, clock: u32, pub vibrato: f32, deep: f32, count: usize, pan: [V; 2], noise: V, noise2: V, nose: [V; 2], air: [[f32; 3]; 2], pub breathy: f32, size: [f32; 4], flow: V, folds: Known }
+pub struct Singers { /** The logarithms of `SHAPES`. */ shapes: [[f32; 16]; 5], rate: f32, /** What is left after one sample at the folds and in the tube, and how quickly the lips, the hiss and the sound outside follow. */ rub: [f32; 2], quick: [f32; 4], /** One singer alone, for checks. */ pub only: Option<usize>, n: usize, right: [V; MOST], left: [V; MOST], k: [V; MOST], k_to: [V; MOST], area0: V, /** Where it glides to. */ area0_to: V, /** Where each singer is in the vibrato, in turns. */ rolls: V, lip: V, last: [V; 2], phase: [f32; 4], tune: [f32; 4], wander: [f32; 4], hz: f32, hz_to: f32, on: bool, breath: f32, loud: f32, t: f32, rng: [Rng; 4], /** Samples from one look at the slow changes to the next, and how loud a grain of noise is at this rate. */ every: u32, grain: f32, /** 1 for each singer. */ sings: V, sine: Sine, vowel: f32, clock: u32, pub vibrato: f32, deep: f32, count: usize, pan: [V; 2], noise: V, noise2: V, nose: [V; 2], air: [[f32; 3]; 2], pub breathy: f32, size: [f32; 4], flow: V, folds: Known }
 impl Singers {
     pub fn new(out_rate: f32, high: bool, count: usize) -> Self {
         let z = V::splat(0.0); let rate = out_rate;
@@ -25,11 +25,11 @@ impl Singers {
         let side = |s: f32| V::new([0, 1, 2, 3].map(|i| if i < count { g * (1.0 + if count > 1 { s * pan[i] } else { 0.0 }) } else { 0.0 }));
         let time = SET_AT / rate; let keep = |k: f32| k.powf_s(time); let quick = |k: f32| 1.0 - (1.0 - k).powf_s(time);
         // The lips hold the wave back by 1.5 samples of 96 kHz, and what they let out is proportional to that: this time has to stay, not the pole.
-        Self { rate, shapes: SHAPES.map(|s| s.map(|x| x.ln_s())), rub: [0.985, keep(0.9985)], quick: [1.0 / (1.0 + 1.5 / time), quick(0.45), quick(0.08), keep(0.985)], only: None, n: n.min(MOST), right: [z; MOST], left: [z; MOST], k: [z; MOST], k_to: [z; MOST], area0: V::splat(0.4), area0_to: V::splat(0.4), lip: z, last: [z; 2], phase: [0.0, 0.31, 0.62, 0.83], tune: [0, 1, 2, 3].map(|i| if count > 1 { [4.0, -6.0, 9.0, -10.0][i] } else { 0.0 }), wander: [0.0; 4], hz: 0.0, hz_to: 220.0, on: false, breath: 0.0, loud: 0.5, t: 0.0, rng: [1, 2, 3, 4].map(|i| Rng::new(0x77 * i)), every: ((32.0 / time).round() as u32).max(1), grain: (1.0 / time).sqrt(), sings: V::new([0, 1, 2, 3].map(|i| if i < count { 1.0 } else { 0.0 })), sine: Sine::new(), vowel: 0.0, clock: 0, vibrato: 0.5, deep: 0.0, count, pan: [side(1.0), side(-1.0)], noise: z, noise2: z, nose: [z; 2], air: [[0.0; 3]; 2], breathy: 0.15, size: [0; 4].map(|_| if count > 1 { 0.12 * r.next_bipolar() } else { 0.0 }), flow: z, folds: Known::NOTHING }
+        Self { rate, shapes: SHAPES.map(|s| s.map(|x| x.ln_s())), rub: [0.985, keep(0.9985)], quick: [1.0 / (1.0 + 1.5 / time), quick(0.45), quick(0.08), keep(0.985)], only: None, n: n.min(MOST), right: [z; MOST], left: [z; MOST], k: [z; MOST], k_to: [z; MOST], area0: V::splat(0.4), area0_to: V::splat(0.4), rolls: z, lip: z, last: [z; 2], phase: [0.0, 0.31, 0.62, 0.83], tune: [0, 1, 2, 3].map(|i| if count > 1 { [4.0, -6.0, 9.0, -10.0][i] } else { 0.0 }), wander: [0.0; 4], hz: 0.0, hz_to: 220.0, on: false, breath: 0.0, loud: 0.5, t: 0.0, rng: [1, 2, 3, 4].map(|i| Rng::new(0x77 * i)), every: ((32.0 / time).round() as u32).max(1), grain: (1.0 / time).sqrt(), sings: V::new([0, 1, 2, 3].map(|i| if i < count { 1.0 } else { 0.0 })), sine: Sine::new(), vowel: 0.0, clock: 0, vibrato: 0.5, deep: 0.0, count, pan: [side(1.0), side(-1.0)], noise: z, noise2: z, nose: [z; 2], air: [[0.0; 3]; 2], breathy: 0.15, size: [0; 4].map(|_| if count > 1 { 0.12 * r.next_bipolar() } else { 0.0 }), flow: z, folds: Known::NOTHING }
     }
     /// `vowel`: 0 a, 1 o, 2 u, 3 i, 4 e, and between them.
     pub fn note(&mut self, midi: f32, vel: f32, vowel: f32, legato: bool) {
-        self.hz_to = 440.0 * ((midi - 69.0) / 12.0).exp2_s(); if !legato || self.hz == 0.0 { self.hz = self.hz_to * 0.985; self.t = 0.0; }
+        self.hz_to = 440.0 * ((midi - 69.0) / 12.0).exp2_s(); if !legato || self.hz == 0.0 { self.hz = self.hz_to * 0.985; self.t = 0.0; self.rolls = V::splat(0.0); }
         self.t = self.t.min(0.3);
         self.loud = vel; self.vowel = vowel; self.on = true; self.shape(vowel, self.clock == 0);
     }
@@ -62,7 +62,8 @@ impl Singers {
         // It comes late in a note, and hardly in a short one.
         self.deep += (self.vibrato * ((self.t - 0.35) / 0.6).clamp(0.0, 1.0) - self.deep) * dt / 0.03; let deep = self.deep;
         let (one, half) = (V::splat(1.0), V::splat(0.5));
-        let sway = if deep == 0.0 { V::splat(0.0) } else { V::splat(deep * 45.0) * self.sine.of(V::new([5.3, 5.53, 5.76, 5.99]) * V::splat(self.t) + V::new([0.0, 0.21, 0.42, 0.63])) };
+        let rolls = self.rolls + V::new([5.3, 5.53, 5.76, 5.99]) * V::splat(dt); self.rolls = rolls.less(one, rolls, rolls - one);
+        let sway = if deep == 0.0 { V::splat(0.0) } else { V::splat(deep * 45.0) * self.sine.of(self.rolls + V::new([0.0, 0.21, 0.42, 0.63])) };
         let cents = sway + V::load(&self.tune) + V::splat(160.0) * V::load(&self.wander);
         let phase = V::load(&self.phase) + V::splat(self.hz * dt) * (one + cents * V::splat(5.78e-4)); let phase = phase.less(one, phase, phase - one); self.phase = phase.to_array();
         // Opening in a slow swing, and closing in the quarter of a quicker one.

@@ -37,7 +37,7 @@ fn grip(kind: Kind) -> f64 { match kind { Kind::Bass => 1.65, Kind::Cello => 1.4
 pub enum Stroke { Detache, Legato, Staccato, Tremolo }
 
 #[derive(Copy, Clone, Default)]
-struct Bow { /** It goes over to another string, and leaves this one faster than a bow that is lifted. */ crosses: bool, id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, stroke: u8 }
+struct Bow { /** It goes over to another string, and leaves this one faster than a bow that is lifted. */ crosses: bool, id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, /** Where the finger is in its vibrato, in turns. */ rolls: f64, stroke: u8 }
 
 pub struct Violin {
     pub strings: Strings,
@@ -194,6 +194,7 @@ impl Violin {
             if !same {
                 b.ear = 2.0 + 0.024 * hz(midi);
                 b.age = if carried.is_some() { 0.05 } else { -0.012 * (1.0 + spread) * if self.section { 1.0 } else { 0.0 } };
+                b.rolls = self.vibrato_hz * b.age;
                 b.speed = carried.map_or(b.speed * 0.5, |(s, ..)| 0.35 * s);
                 b.vib = carried.map_or(0.0, |c| c.2);
                 if let Some(c) = carried { b.press = b.press.max(0.48 * c.3); }
@@ -301,8 +302,9 @@ impl Violin {
             b.fresh += dt;
             b.vib = if !b.on { b.vib } else if b.fresh < 0.15 { b.vib - (dt / 0.08).min((b.vib - 0.4).max(0.0)) + if b.vib < 0.4 { dt / 0.35 } else { 0.0 } } else { (b.vib + dt / 0.35).min(1.0) };
             let hz_v = self.vibrato_hz * (1.0 + if self.section { 0.09 * (l as f64 - 1.5) } else { 0.0 }) * (1.0 + 0.1 * self.wander[l]);
+            b.rolls = (b.rolls + hz_v * dt).fract();
             let deep = self.vibrato * (b.vib * 1.6 - 0.6).max(0.0);
-            let sway = (core::f64::consts::TAU * (hz_v * b.age + 0.27 * l as f64 * self.section as u8 as f64)).sin_s();
+            let sway = (core::f64::consts::TAU * (b.rolls + 0.27 * l as f64 * self.section as u8 as f64)).sin_s();
             // The finger rolls below the note.
             let cents = deep * (sway - 0.35) + b.tune + 5.0 * self.wander[l];
             // The friction holds the string a little longer in each period. The player hears that and corrects it.

@@ -62,8 +62,8 @@ def short(name, text):
 
 
 def everything():
-    """The sum of every source that a check is made of. The texts of `metadata` are packed into the plugin."""
-    return total([*files("crates", "tools", "experiments/instrument-models", "tests", "rust-toolchain.toml", but=(".md",)), *files("metadata", but=("Cargo.toml", "Cargo.lock"))])
+    """The sum of every source that a check is made of. The texts of `metadata` and the license are packed into the plugin."""
+    return total([*files("crates", "tools", "experiments/instrument-models", "tests", "rust-toolchain.toml", "LICENSE", but=(".md",)), *files("metadata", but=("Cargo.toml", "Cargo.lock"))])
 
 
 def main():

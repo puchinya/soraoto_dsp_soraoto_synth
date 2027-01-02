@@ -52,7 +52,7 @@ def files(*folders, but=(".md", "/src/tests.rs", ".test.ts")):
 def total(names):
     """The sum of these sources and the compiler."""
     global compilers
-    compilers = compilers or b"".join(subprocess.run(c, capture_output=True, check=True).stdout for c in (["rustc", "-vV"], ["node", "--version"]))
+    compilers = compilers or b"".join(subprocess.run(c, cwd=ROOT, capture_output=True, check=True).stdout for c in (["rustc", "-vV"], ["node", "--version"]))
     of = hashlib.sha256(compilers)
     for name in names:
         of.update(f"{name}\0".encode() + hashlib.sha256((ROOT / name).read_bytes()).digest())
