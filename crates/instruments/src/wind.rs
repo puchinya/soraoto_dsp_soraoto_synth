@@ -80,6 +80,9 @@ impl Wind {
         self.loud = velocity as f32;
         // A reed and a jet sound only from some breath on. Notes softer than that get quieter, with the breath kept just above it.
         let velocity = if self.plan.way == Way::Lips { velocity } else { velocity.max(0.1) };
+        // A breath of more than the reed can bear shuts it for good, unless the tube already swings. On a larger instrument that takes longer than the breath
+        // takes to come, so there the player stays below, fully so from two semitones on.
+        let high = if self.plan.way == Way::Reed && *size < 1.0 { high - (high - SHUTS).max(0.0) * ((1.0 - *size as f32) / 0.109).min(1.0) } else { *high };
         let force = low + (high - low) * velocity as f32;
         let soft = (0.6 - velocity) / 0.4; self.ratio = (ratio[1] + if soft > 0.0 { (ratio[0] - ratio[1]) * soft } else { (ratio[1] - ratio[2]) * soft }) * size;
         self.ratio *= self.bend;
@@ -337,6 +340,8 @@ fn swelling(loud: F32x4) -> F32x4 {
     let y = one + x * (one + x * (c(1.0 / 2.0) + x * (c(1.0 / 6.0) + x * (c(1.0 / 24.0) + x * (c(1.0 / 120.0) + x * (c(1.0 / 720.0) + x * c(1.0 / 5040.0)))))));
     y * y
 }
+/// The strength of the breath at which the pressure in the mouth of a reed player comes to 0.99 of what holds the reed shut.
+const SHUTS: f32 = 1.75;
 /// The time in which the tongue stops a note, in s.
 const TONGUE: f32 = 0.002;
 /// What `probe_slur scan` found best, see `Wind::slur`.
