@@ -34,24 +34,22 @@ pub fn hz(midi: f64) -> f64 {
     440.0 * ((midi - 69.0) / 12.0).exp2_s()
 }
 
-#[derive(Clone)]
 struct Line {
-    ring: Box<[[f32; LEN + GUARD]; 4]>,
+    ring: [[f32; LEN + GUARD]; 4],
     at: [usize; 4],
     weights: [[f32; 4]; 4],
 }
 
 impl Line {
-    fn new() -> Self {
-        Self { ring: Box::new([[0.0; LEN + GUARD]; 4]), at: [3; 4], weights: [[0.0; 4]; 4] }
-    }
-    /// Third-order Lagrange. A delay of 1 reads what was written in the last sample.
+    /// Third-order Lagrange, or between two samples where the way is shorter than two. A delay of 1 reads what was written in the last sample.
     fn set(&mut self, lane: usize, delay: f64) {
         let delay = delay.clamp(1.0, (LEN - 8) as f64);
         // The middle section where there is room for it.
         let whole = (delay.floor() as usize - 1).max(1);
         let d = (delay - whole as f64) as f32;
         self.at[lane] = whole + 3;
+        // Outside its middle section the curve makes high sound louder, and a wave that runs there and back grows. A straight line never does.
+        if d < 1.0 { self.weights[lane] = [0.0, 0.0, d, 1.0 - d]; return; }
         self.weights[lane] = [
             d * (d - 1.0) * (d - 2.0) / 6.0,
             -d * (d - 1.0) * (d - 3.0) / 2.0,
@@ -130,25 +128,12 @@ const MOST_HEAT: f32 = 1.0 / 0.15;
 const ROLL: f64 = 0.3;
 
 impl Strings {
-    pub fn new(spec: [Spec; 4], rate: f64) -> Self {
-        let z = spec.map(|s| s.impedance());
-        let v = |f: &dyn Fn(f64) -> f64| V::new(z.map(|z| f(z) as f32));
-        let zero = V::splat(0.0);
-        Self {
-            spec, rate, pos: 0,
-            to_bridge: Line::new(), from_bridge: Line::new(), nut: Line::new(),
-            gain: zero, lowpass: zero, lp: zero,
-            push: v(&|z| 0.5 / z),
-            give: v(&|z| 0.5 / z * (1.0 + ROLL)),
-            stiff: v(&|z| 2.0 * z / (1.0 + ROLL)),
-            z2: v(&|z| 2.0 * z),
-            heat: zero,
-            cool: V::splat((1.0 - (-1.0 / (HEAT * rate)).exp_s()) as f32),
-            rolled: zero,
-            roll: v(&|z| 0.5 / z * ROLL),
-            back: zero,
-            slip: [0.0; 4],
-        }
+    /// Puts the strings on, in zeroed memory: they are too large for a small stack.
+    pub fn init(&mut self, spec: [Spec; 4], rate: f64) {
+        self.rate = rate;
+        for line in [&mut self.to_bridge, &mut self.from_bridge, &mut self.nut] { line.at = [3; 4]; }
+        self.cool = V::splat((1.0 - (-1.0 / (HEAT * rate)).exp_s()) as f32);
+        self.restring(spec);
     }
 
     /// Other strings on the same instrument, at rest.
@@ -175,12 +160,12 @@ impl Strings {
             let (decay, decay_hf) = (self.spec[l].decay + h.touch[l], self.spec[l].decay_hf + h.touch_hf[l]);
             let high = (3.0 * f0).clamp(3000.0, 0.25 * self.rate);
             let r2 = (-2.0 * decay_hf * (high * high - f0 * f0).max(0.0) / f0).exp_s().max(1e-4);
-            let cos_high = (std::f64::consts::TAU * high / self.rate).cos_s();
+            let cos_high = (core::f64::consts::TAU * high / self.rate).cos_s();
             let a = if r2 > 0.99999 { 0.0 } else {
                 let q = (1.0 - r2 * cos_high) / (1.0 - r2);
                 (q - (q * q - 1.0).max(0.0).sqrt()).clamp(0.0, 0.97)
             };
-            let w = std::f64::consts::TAU / period;
+            let w = core::f64::consts::TAU / period;
             let at_f0 = (1.0 - a) / (1.0 - 2.0 * a * w.cos_s() + a * a).sqrt();
             gain[l] = (-(decay + decay_hf * f0 * f0) / f0).exp_s().min(0.99999 * at_f0) / at_f0;
             low[l] = a;
@@ -233,5 +218,21 @@ impl Strings {
     pub fn turn(&mut self, arriving: V, speed: V) {
         self.from_bridge.write(self.pos, speed - arriving);
         self.pos = self.pos.wrapping_add(1);
+    }
+}
+
+/// Whatever the way is, no sound comes out of it louder than it went in.
+#[cfg(test)]
+#[test]
+fn no_way_makes_a_wave_louder() {
+    let mut line = Line { ring: [[0.0; LEN + GUARD]; 4], at: [3; 4], weights: [[0.0; 4]; 4] };
+    for i in 0..400 {
+        let delay = 1.0 + 0.01 * i as f64;
+        line.set(0, delay);
+        for k in 0..=50 {
+            let w = core::f64::consts::PI * k as f64 / 50.0;
+            let (re, im) = line.weights[0].iter().enumerate().fold((0.0, 0.0), |(re, im), (n, g)| (re + *g as f64 * (w * n as f64).cos_s(), im + *g as f64 * (w * n as f64).sin_s()));
+            assert!((re * re + im * im).sqrt() < 1.000_01, "{delay} samples, {k}/50 of the highest sound: {}", (re * re + im * im).sqrt());
+        }
     }
 }

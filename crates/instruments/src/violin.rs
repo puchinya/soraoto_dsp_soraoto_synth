@@ -1,4 +1,5 @@
 //! The violin family: four strings, a bow, a body that is solved together with them, and a player who keeps the bow where it speaks.
+use crate::half::{inner_rate, Half, BLOCK};
 use crate::same::Same;
 use crate::strings::{hz, Hand, Spec, Strings};
 use plucked_string_core::{math::Rng, simd::F32x4, sound_box::{BoxMode, SoundBoard, SoundBox}};
@@ -36,7 +37,7 @@ fn grip(kind: Kind) -> f64 { match kind { Kind::Bass => 1.65, Kind::Cello => 1.4
 pub enum Stroke { Detache, Legato, Staccato, Tremolo }
 
 #[derive(Copy, Clone, Default)]
-struct Bow { /** It goes over to another string, and leaves this one faster than a bow that is lifted. */ crosses: bool, id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, since: u32, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, stroke: u8 }
+struct Bow { /** It goes over to another string, and leaves this one faster than a bow that is lifted. */ crosses: bool, id: u64, wanted: f64, midi: f64, speed: f64, press: f64, target: f64, loud: f64, age: f64, on: bool, lifted: f64, turn: f64, dir: f64, tune: f64, ear: f64, heard: f64, count: u32, held: bool, used: bool, fresh: f64, left_s: f64, vib: f64, /** Where the finger is in its vibrato, in turns. */ rolls: f64, stroke: u8 }
 
 pub struct Violin {
     pub strings: Strings,
@@ -51,7 +52,7 @@ pub struct Violin {
     pass: f32,
     air: [[f32; 2]; 2],
     /// How much faster the bow goes for each key, as the body needs it. Empty for a section, whose bodies even out.
-    even: Vec<f32>,
+    even: Option<&'static [f32; 128]>,
     clock: u32,
     /// Samples from one look at the hands to the next. A section blurs them anyway.
     every: u32,
@@ -59,7 +60,14 @@ pub struct Violin {
     wander: [f64; 4],
     speed: V, speed_step: V, press: V, press_step: V,
     noise: V,
+    /// Samples since each string let go, 1 where a bow lies on it, and when it turns (`listen`).
+    since: V, bowed: V, edge: [V; 2],
     half: Half,
+    /// The rate of the output, and whether the strings run at twice that.
+    out: f64,
+    over: bool,
+    /// Of each string, in kg/s.
+    impedance: [f32; 4],
     /// 0..1: how hard the player presses, and how close to the bridge; vibrato in cents and Hz.
     pub pressure: f64,
     pub place: f64,
@@ -82,10 +90,16 @@ pub struct Violin {
 const CONTROL: u32 = 32;
 
 impl Violin {
-    pub fn new(out_rate: f64, section: bool) -> Self { Self::of(Kind::Violin, out_rate, section) }
-    pub fn of(kind: Kind, out_rate: f64, section: bool) -> Self {
+    #[cfg(feature = "practice")]
+    pub fn new(out_rate: f64, section: bool) -> std::boxed::Box<Self> { Self::of(Kind::Violin, out_rate, section) }
+    #[cfg(feature = "practice")]
+    pub fn of(kind: Kind, out_rate: f64, section: bool) -> std::boxed::Box<Self> { let mut v = crate::zeroed::<Self>(); v.init(kind, out_rate, section); v }
+    /// Makes the instrument, whatever was here before.
+    pub fn init(&mut self, kind: Kind, out_rate: f64, section: bool) {
+        // SAFETY: numbers, flags, arrays of them, vectors, and enums and options whose zeros are values.
+        unsafe { core::ptr::write_bytes(self as *mut Self, 0, 1) };
         let p = plan(kind);
-        let rate = 2.0 * out_rate;
+        let rate = inner_rate(out_rate);
         let spec = Self::specs(kind, if section { Some(1) } else { None });
         let mut modes = [[BoxMode::default(); 4]; 16];
         p.body.modes(modes.as_flattened_mut());
@@ -95,27 +109,30 @@ impl Violin {
             *m = BoxMode { freq_hz: f, q, mass_kg: kg, heard_m: [heard, heard] };
         }
         // A few modes stand for the many of a real plate, so each is as wide as those it stands for: they run into each other.
-        let m = modes.as_flattened_mut(); let f: Vec<f32> = m.iter().map(|m| m.freq_hz).collect();
+        let m = modes.as_flattened_mut(); let f: [f32; 64] = core::array::from_fn(|i| m[i].freq_hz);
         // The bodies of cello and bass are kept as they were: wider modes cost them the hold of the low notes.
         if matches!(kind, Kind::Violin | Kind::Viola) { for i in 4..m.len() { let (a, b) = (i.saturating_sub(3).max(4), (i + 3).min(f.len() - 1)); let step = (f[b] - f[a]).abs() / (b - a) as f32; m[i].q = m[i].q.min(f[i] / step.max(1.0)); } }
-        let mut body = SoundBoard::new();
-        body.tune_modes(&modes, rate as f32);
-        let strings = Strings::new(spec, rate);
-        let hand = Hand { midi: spec.map(|s| s.open_midi), beta: [0.12; 4], touch: [0.0; 4], touch_hf: [0.0; 4] };
-        let zero = V::splat(0.0);
-        let mut v = Self { strings, kind, body, section, rate, hand, bows: [Bow { dir: 1.0, ..Default::default() }; 4], clock: 0, every: if section { 2 * CONTROL } else { CONTROL }, rng: Rng::new(0x5eed), wander: [0.0; 4],
-            speed: zero, speed_step: zero, press: zero, press_step: zero, noise: zero, half: Half::new(), pressure: 0.5, place: 0.0, vibrato: 0.0, vibrato_hz: 5.6, grip: grip(kind), shake: [16.0, 0.3, 1.4, 3.0, 2.2], slips: [0; 4], level: p.level, pass: 1.0 - (-std::f32::consts::TAU * 1.1 * p.body.bridge_hz / rate as f32).exp_s(), air: [[0.0; 2]; 2], even: vec![], only: None, swap: None, fade: 1.0, stage: Stage::new() };
-        if !section { let x: Vec<f32> = (0..(0.15 * v.rate) as usize).map(|i| { let y = v.body.process(if i == 0 { 1.0 } else { 0.0 }, 0.0).1; y[0] + y[1] }).collect(); v.body.reset(); v.even = crate::hands::even(&x, v.rate as f32, 0.6); }
-        if section { v.seat(0, 1.0); v.stage.tune(kind, out_rate as f32); }
-        for l in 0..4 { v.bows[l].midi = v.hand.midi[l]; }
-        v.strings.control(&v.hand);
-        v
+        self.body.tune_modes(&modes, rate as f32);
+        self.impedance = spec.map(|s| s.impedance() as f32);
+        self.strings.init(spec, rate);
+        self.hand = Hand { midi: spec.map(|s| s.open_midi), beta: [0.12; 4], touch: [0.0; 4], touch_hf: [0.0; 4] };
+        for b in &mut self.bows { b.dir = 1.0; }
+        (self.out, self.over) = (out_rate, rate > out_rate);
+        (self.kind, self.section, self.rate, self.every, self.rng) = (kind, section, rate, if section { 4 * CONTROL } else { CONTROL }, Rng::new(0x5eed));
+        (self.half, self.pressure, self.vibrato_hz, self.grip, self.shake) = (Half::new(), 0.5, 5.6, grip(kind), [16.0, 0.3, 1.4, 3.0, 2.2]);
+        (self.level, self.fade, self.only, self.swap) = (p.level, 1.0, None, None);
+        self.pass = 1.0 - (-core::f32::consts::TAU * 1.1 * p.body.bridge_hz / rate as f32).exp_s();
+        self.even = if section { None } else { crate::hands::bowed(kind) };
+        self.stage.init();
+        if section { self.seat(0, 1.0); self.stage.tune(kind, out_rate as f32); }
+        for l in 0..4 { self.bows[l].midi = self.hand.midi[l]; }
+        self.strings.control(&self.hand);
     }
 
     /// The four strings of one instrument, or the same string of four.
     fn specs(kind: Kind, one: Option<usize>) -> [Spec; 4] {
         let p = plan(kind);
-        std::array::from_fn(|s| {
+        core::array::from_fn(|s| {
             let i = one.unwrap_or(s);
             Spec { open_midi: p.open[i], length_m: p.length, tension_n: p.tension[i], decay: 3.2 / p.slow + if one.is_some() { 3.0 } else { 0.0 }, decay_hf: p.decay_hf[i] }
         })
@@ -127,7 +144,7 @@ impl Violin {
         self.rng = Rng::new(0x5eed_u32.wrapping_add(desk.wrapping_mul(0x9e37_79b9)) as _);
         // Evenly over the stage in any number of desks.
         let out = |n: u32| 0.35 + 0.65 * (n as f64 * 0.618_034 + 0.3).fract();
-        self.stage.sit([-out(desk) * width, out(desk + 3) * width], 0.5 * self.rate);
+        self.stage.sit([-out(desk) * width, out(desk + 3) * width], self.out);
     }
 
     /// The instrument and the string that suit a note of a section.
@@ -138,7 +155,7 @@ impl Violin {
     }
     /// Takes up other instruments, or another string of the same. Nothing may sound any more.
     fn take_up(&mut self, (kind, spec): (Kind, [Spec; 4])) {
-        self.stage.tune(kind, 0.5 * self.rate as f32);
+        self.stage.tune(kind, self.out as f32);
         (self.kind, self.grip) = (kind, grip(kind));
         self.strings.restring(spec);
         for b in &mut self.bows { *b = Bow { dir: b.dir, ..Default::default() }; }
@@ -161,7 +178,7 @@ impl Violin {
             }
             self.swap = None;
         }
-        let lanes: Vec<usize> = if self.section { (0..4).collect() } else { vec![self.string_for(id, midi, stroke)] };
+        let lanes = if self.section { 0..4 } else { let s = self.string_for(id, midi, stroke); s..s + 1 };
         for l in lanes {
             let legato = stroke == Stroke::Legato;
             // A slur to another string keeps the bow moving.
@@ -177,6 +194,7 @@ impl Violin {
             if !same {
                 b.ear = 2.0 + 0.024 * hz(midi);
                 b.age = if carried.is_some() { 0.05 } else { -0.012 * (1.0 + spread) * if self.section { 1.0 } else { 0.0 } };
+                b.rolls = self.vibrato_hz * b.age;
                 b.speed = carried.map_or(b.speed * 0.5, |(s, ..)| 0.35 * s);
                 b.vib = carried.map_or(0.0, |c| c.2);
                 if let Some(c) = carried { b.press = b.press.max(0.48 * c.3); }
@@ -190,11 +208,17 @@ impl Violin {
         }
     }
 
+    #[cfg(feature = "practice")]
+    pub fn rate(&self) -> f64 { self.rate }
+    /// The body of a solo instrument alone, without the strings.
+    #[cfg(feature = "practice")]
+    pub fn tap_once(&mut self, force: f32) -> [f32; 2] { self.body.process(force, 0.0).1 }
     /// The body alone.
     pub fn tap(&mut self, force: f32) -> [f32; 2] { if self.section { self.stage.process([force; 2]) } else { self.body.process(force, 0.0).1 } }
 
     pub fn slipping(&self) -> bool { (0..4).any(|l| self.bows[l].press > 0.0 && self.strings.slip[l].abs() > 0.03) }
-    pub fn debug(&self) -> String { format!("speed {:?} press {:?} beta {:?} midi {:?}", self.speed.to_array(), self.press.to_array(), self.hand.beta, self.hand.midi) }
+    #[cfg(feature = "practice")]
+    pub fn debug(&self) -> std::string::String { std::format!("speed {:?} press {:?} beta {:?} midi {:?}", self.speed.to_array(), self.press.to_array(), self.hand.beta, self.hand.midi) }
 
     fn string_for(&self, id: u64, midi: f64, stroke: Stroke) -> usize {
         let open = |s: usize| self.strings.spec[s].open_midi;
@@ -210,6 +234,14 @@ impl Violin {
         (0..4).filter(fits).find(|s| !self.bows[*s].on || self.bows[*s].id == id).or((0..4).find(fits)).unwrap_or(3)
     }
 
+    /// The finger that holds a note moves, for a bend.
+    pub fn bend(&mut self, id: u64, midi: f64) { for b in &mut self.bows { if b.on && b.id == id { b.wanted = midi; } } }
+    /// Another strength while a note lasts.
+    pub fn swell(&mut self, id: u64, velocity: f64) { for b in &mut self.bows { if b.on && b.id == id { b.loud = velocity.clamp(0.02, 1.0); } } }
+    /// A note that was let go in this moment is held after all, because a slur goes on from it.
+    pub fn hold(&mut self, id: u64) { for b in &mut self.bows { if b.id == id && b.used { b.on = true; } } }
+    /// The notes that the four strings can take: below the lowest of them there is none.
+    pub fn range(kind: Kind) -> (f32, f32) { let open = plan(kind).open; let of = |f: fn(f64, f64) -> f64| open.into_iter().reduce(f).unwrap_or(0.0) as f32; (of(f64::min), of(f64::max) + 30.0) }
     pub fn off(&mut self, id: u64) {
         if self.swap.is_some_and(|s| s.0 == id) { self.swap = None; }
         for b in &mut self.bows { if b.id == id { b.on = false; } }
@@ -235,12 +267,12 @@ impl Violin {
             // The hair goes as far over the fingerboard as 27% of the open string, which is more of a stopped one.
             let beta = if tremolo { (beta * self.shake[4]).min(0.27 * above) } else { beta };
             let mut speed = 0.055 * (loud * if self.kind == Kind::Bass { 1.95 } else { 2.35 } * (1.0 - 0.2 * ((b.midi - spec.open_midi - 3.0) / 6.0).clamp(0.0, 1.0))).exp_s() * (1.0 - 0.55 * ((b.midi - spec.open_midi - 9.0) / 14.0).clamp(0.0, 1.0)) * (1.0 + 0.06 * self.wander[l] * 4.0);
-            if let Some(more) = self.even.get((b.wanted + 0.5) as usize) { speed *= *more as f64; }
+            if let Some(more) = self.even.and_then(|e| e.get((b.wanted + 0.5) as usize)) { speed *= *more as f64; }
             let steady = speed;
             if tremolo {
                 // Six times there and back in a second, and no two players together.
                 b.turn += dt * (5.6 + 0.31 * l as f64) * (1.0 + 0.6 * self.wander[l]);
-                speed *= self.shake[3] * (self.shake[0] * (std::f64::consts::TAU * b.turn).sin_s()).tanh_s();
+                speed *= self.shake[3] * (self.shake[0] * (core::f64::consts::TAU * b.turn).sin_s()).tanh_s();
             }
             // Between the least force that holds a period together and the most that lets the string go (Schelleng 1973).
             let z = spec.impedance();
@@ -270,8 +302,9 @@ impl Violin {
             b.fresh += dt;
             b.vib = if !b.on { b.vib } else if b.fresh < 0.15 { b.vib - (dt / 0.08).min((b.vib - 0.4).max(0.0)) + if b.vib < 0.4 { dt / 0.35 } else { 0.0 } } else { (b.vib + dt / 0.35).min(1.0) };
             let hz_v = self.vibrato_hz * (1.0 + if self.section { 0.09 * (l as f64 - 1.5) } else { 0.0 }) * (1.0 + 0.1 * self.wander[l]);
+            b.rolls = (b.rolls + hz_v * dt).fract();
             let deep = self.vibrato * (b.vib * 1.6 - 0.6).max(0.0);
-            let sway = (std::f64::consts::TAU * (hz_v * b.age + 0.27 * l as f64 * self.section as u8 as f64)).sin_s();
+            let sway = (core::f64::consts::TAU * (b.rolls + 0.27 * l as f64 * self.section as u8 as f64)).sin_s();
             // The finger rolls below the note.
             let cents = deep * (sway - 0.35) + b.tune + 5.0 * self.wander[l];
             // The friction holds the string a little longer in each period. The player hears that and corrects it.
@@ -291,10 +324,31 @@ impl Violin {
             self.hand.touch_hf[l] = if b.used && stopped { 5e-7 * slow } else { 0.0 };
         }
         self.strings.control(&self.hand);
+        self.listen();
         let part = V::splat(1.0 / self.every as f32);
-        let to = |f: &dyn Fn(&Bow) -> f64| V::new(std::array::from_fn(|l| f(&self.bows[l]) as f32));
+        let to = |f: &dyn Fn(&Bow) -> f64| V::new(core::array::from_fn(|l| f(&self.bows[l]) as f32));
         self.speed_step = (to(&|b| b.speed) - self.speed) * part;
         self.press_step = (to(&|b| b.press) - self.press) * part;
+    }
+
+    /// At some strings the hair lets go or takes hold again.
+    fn turned(&mut self, turns: V) {
+        let mut since = self.since.to_array();
+        for ((b, turns), since) in self.bows.iter_mut().zip(turns.to_array()).zip(&mut since) {
+            if turns <= 0.0 || b.press <= 0.0 { continue; }
+            if b.held {
+                let ratio = *since as f64 * hz(b.midi) / self.rate;
+                if ratio > 0.6 { if ratio < 1.5 { b.heard += *since as f64; b.count += 1; } *since = 0.0; }
+            }
+            b.held = !b.held;
+        }
+        self.since = V::new(since);
+        self.listen();
+    }
+    /// What `step` compares the slip with: a string that is held lets go above 0.03 m/s, and one that slides is taken again below 0.01 m/s.
+    fn listen(&mut self) {
+        let of = |f: &dyn Fn(&Bow) -> f32| V::new(core::array::from_fn(|l| if self.bows[l].press > 0.0 { f(&self.bows[l]) } else { 0.0 }));
+        (self.bowed, self.edge) = (of(&|_| 1.0), [of(&|b| if b.held { 1.0 } else { -1.0 }), of(&|b| if b.held { 0.03 } else { -0.01 })]);
     }
 
     #[inline]
@@ -304,33 +358,24 @@ impl Violin {
         self.speed = self.speed + self.speed_step;
         self.press = self.press + self.press_step;
         // Grains of rosin
-        let white = V::new(std::array::from_fn(|_| self.rng.next_bipolar()));
+        let white = V::new(core::array::from_fn(|_| self.rng.next_bipolar()));
         self.noise = self.noise + (white - self.noise) * V::splat(0.35);
         let rough = V::splat(1.0) + self.noise * V::splat(0.16);
         let (force, arriving) = self.strings.tick(self.speed, self.press, rough);
-        for (b, slip) in self.bows.iter_mut().zip(self.strings.slip) {
-            if b.press > 0.0 {
-                let slides = slip.abs() > if b.held { 0.03 } else { 0.01 };
-                b.since += 1;
-                if slides && b.held {
-                    let period = self.rate / hz(b.midi);
-                    let ratio = b.since as f64 / period;
-                    if ratio > 0.6 { if ratio < 1.5 { b.heard += b.since as f64; b.count += 1; } b.since = 0; }
-                }
-                b.held = !slides;
-            }
-        }
-        // The bridge rocks: a string away from the bowed one moves with only a part of it.
-        let share: [f32; 4] = std::array::from_fn(|l| if self.bows[l].press > 0.0 || self.bows[l].on { 1.0 } else { 0.35 });
-        let z = (0..4).map(|l| share[l] * share[l] * self.strings.spec[l].impedance() as f32).sum();
-        let share = V::new(share);
-        let force = match self.only { Some(who) => V::new(std::array::from_fn(|l| if l == who { force.to_array()[l] } else { 0.0 })), None => force };
+        self.since = self.since + self.bowed;
+        let turns = V::load(&self.strings.slip).abs() * self.edge[0] - self.edge[1];
+        if V::splat(0.0).less(turns, self.bowed, V::splat(0.0)).sum() > 0.0 { self.turned(turns); }
+        let force = match self.only { Some(who) => V::new(core::array::from_fn(|l| if l == who { force.to_array()[l] } else { 0.0 })), None => force };
         if self.section {
             // No body pushes back on the strings here, so the bodies can wait for the lower rate.
             let f = force.to_array();
             self.strings.turn(arriving, V::splat(0.0));
             return [0.55 * (f[0] + f[1]), 0.55 * (f[2] + f[3])];
         }
+        // The bridge rocks: a string away from the bowed one moves with only a part of it.
+        let share: [f32; 4] = core::array::from_fn(|l| if self.bows[l].press > 0.0 || self.bows[l].on { 1.0 } else { 0.35 });
+        let z = (0..4).map(|l| share[l] * share[l] * self.impedance[l]).sum();
+        let share = V::new(share);
         let (bridge, out) = self.body.process((force * share).sum(), z);
         self.strings.turn(arriving, V::splat(bridge) * share);
         // Far above its resonance the mass of the bridge lets nothing through any more.
@@ -338,13 +383,22 @@ impl Violin {
         [self.air[0][1], self.air[1][1]]
     }
 
+    /// As `next`, for many samples at once, at most `BLOCK`, and with the same bits.
+    pub fn block(&mut self, out: &mut [[f32; 2]]) {
+        // While a section changes its instruments every sample counts.
+        if !self.over || self.swap.is_some() || self.fade < 1.0 { for o in out { *o = self.next(); } return; }
+        let mut x = [[0.0; 2]; 2 * BLOCK];
+        let n = out.len().min(BLOCK);
+        for x in &mut x[..2 * n] { *x = self.step(); }
+        self.half.block(&x[..2 * n], &mut out[..n]);
+        for o in &mut out[..n] { let x = if self.section { self.stage.process(*o) } else { *o }; *o = x.map(|x| x * self.level * self.fade); }
+    }
     #[inline]
     pub fn next(&mut self) -> [f32; 2] {
-        let (a, b) = (self.step(), self.step());
-        let x = self.half.next(a, b);
+        let x = if self.over { let (a, b) = (self.step(), self.step()); self.half.next(a, b) } else { self.step() };
         let x = if self.section { self.stage.process(x) } else { x };
         if self.swap.is_some() || self.fade < 1.0 {
-            let step = 1.0 / (0.006 * 0.5 * self.rate as f32);
+            let step = 1.0 / (0.006 * self.out as f32);
             self.fade = if self.swap.is_some() { self.fade - step } else { (self.fade + step).min(1.0) };
             if self.fade <= 0.0 { if let Some((id, midi, velocity, stroke)) = self.swap.take() {
                 self.stage.hush();
@@ -359,14 +413,14 @@ impl Violin {
 }
 
 /// Where a section sits: two groups of bodies, heard by two microphones that stand apart, so a group is louder and sooner in the nearer one.
-pub struct Stage { boards: [SoundBoard<8>; 2], ring: Vec<[f32; 4]>, pos: usize, late: [usize; 4], gain: [f32; 4] }
+pub struct Stage { boards: [SoundBoard<8>; 2], ring: [[f32; 4]; 1024], pos: usize, late: [usize; 4], gain: [f32; 4] }
 impl Stage {
-    fn new() -> Self { Self { boards: [SoundBoard::new(), SoundBoard::new()], ring: vec![[0.0; 4]; 1024], pos: 0, late: [1; 4], gain: [1.0; 4] } }
+    fn init(&mut self) { (self.late, self.gain) = ([1; 4], [1.0; 4]); }
     /// `at`: -1 far left, 1 far right.
     fn sit(&mut self, at: [f64; 2], rate: f64) {
         for (g, at) in at.into_iter().enumerate() { for (ear, side) in [-1.0, 1.0].into_iter().enumerate() {
             self.gain[2 * g + ear] = 10f64.powf_s(0.25 * side * at) as f32;
-            self.late[2 * g + ear] = ((0.0005 * (1.0 - side * at)) * rate) as usize + 1;
+            self.late[2 * g + ear] = (((0.0005 * (1.0 - side * at)) * rate) as usize + 1).min(1023);
         } }
     }
     /// Nothing sounds, as far as 16 bits can tell.
@@ -387,7 +441,7 @@ impl Stage {
                 // Every second mode moves the other way, or they would cancel between their resonances.
                 let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
                 let apart = 0.5 * (freq_hz / 800.0).min(1.0) * rng.next_bipolar();
-                let heard = sign * level * 4.0 * std::f32::consts::PI / (1.2 * q);
+                let heard = sign * level * 4.0 * core::f32::consts::PI / (1.2 * q);
                 *m = BoxMode { freq_hz, q, mass_kg: 1.0, heard_m: [heard * (1.0 + apart), heard * (1.0 - apart)] };
             }
             board.tune_modes(&modes, rate);
@@ -395,7 +449,7 @@ impl Stage {
     }
     #[inline]
     fn process(&mut self, f: [f32; 2]) -> [f32; 2] {
-        let (a, b) = (self.boards[0].process(f[0], 0.0).1, self.boards[1].process(f[1], 0.0).1);
+        let (a, b) = (self.boards[0].heard(f[0]), self.boards[1].heard(f[1]));
         self.ring[self.pos & 1023] = [a[0], a[1], b[0], b[1]];
         let heard = |k: usize| self.ring[self.pos.wrapping_sub(self.late[k]) & 1023][k] * self.gain[k];
         let [l, r] = [heard(0) + heard(2), heard(1) + heard(3)];
@@ -411,34 +465,4 @@ fn outline(hz: f32) -> f32 {
     let i = AT.iter().rposition(|a| hz >= a.0).unwrap_or(0).min(AT.len() - 2);
     let t = (hz / AT[i].0).ln_s() / (AT[i + 1].0 / AT[i].0).ln_s();
     AT[i].1 + (AT[i + 1].1 - AT[i].1) * t
-}
-
-/// From twice the rate: a half-band filter.
-pub struct Half { ring: [[f32; 2]; 64], pos: usize, taps: [f32; 16] }
-impl Half {
-    pub fn new() -> Self {
-        let mut taps = [0.0; 16];
-        for (i, t) in taps.iter_mut().enumerate() {
-            let n = (2 * i + 1) as f64;
-            let w = 0.42 + 0.5 * (std::f64::consts::PI * n / 32.0).cos_s() + 0.08 * (2.0 * std::f64::consts::PI * n / 32.0).cos_s();
-            *t = ((std::f64::consts::PI * n / 2.0).sin_s() / (std::f64::consts::PI * n) * w) as f32;
-        }
-        let sum: f32 = 0.5 + 2.0 * taps.iter().sum::<f32>();
-        Self { ring: [[0.0; 2]; 64], pos: 0, taps: taps.map(|t| t / sum) }
-    }
-    #[inline]
-    pub fn next(&mut self, a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
-        self.ring[self.pos & 63] = a;
-        self.ring[(self.pos + 1) & 63] = b;
-        self.pos = self.pos.wrapping_add(2);
-        let at = |d: usize| self.ring[self.pos.wrapping_sub(1 + d) & 63];
-        let mid = at(31);
-        let mut out = [0.5 * mid[0], 0.5 * mid[1]];
-        for (i, t) in self.taps.iter().enumerate() {
-            let (x, y) = (at(31 - (2 * i + 1)), at(31 + 2 * i + 1));
-            out[0] += t * (x[0] + y[0]);
-            out[1] += t * (x[1] + y[1]);
-        }
-        out
-    }
 }

@@ -32,13 +32,13 @@ Write notes in the range that the real instrument has; far outside it the sound 
 | Model | Sound | Its parameters |
 |---|---|---|
 | `wavetable` | synthesizer: basses, leads, pads, effects | `osc_`, `unison_`, `sub_`, `noise_`, `fm_`, `ring_mix`, `hard_sync`, `phase_distortion`, `pulse_width` |
-| `pluck` | harp, harpsichord, clavinet, koto, sitar | `pluck_` |
-| `tine` | electric piano, celesta, music box | `tine_` |
-| `bowed` | strings | `bow_` |
-| `flute` | flute | `flute_` |
-| `reed` | saxophone, clarinet, oboe, bassoon | `reed_` |
-| `brass` | trumpet, trombone, horn, tuba, brass section | `brass_` |
-| `vocal` | sung vowels | `vocal_` |
+| `pluck` | light plucked string for synthetic plucks | `pluck_` |
+| `tine` | bell-like electric piano | `tine_` |
+| `bowed` | light bowed string for pads | `bow_` |
+| `flute` | light flute | `flute_` |
+| `reed` | light reed | `reed_` |
+| `brass` | light brass | `brass_` |
+| `vocal` | light voice | `vocal_` |
 | `concert_grand` | grand piano | `piano_` |
 | `acoustic_guitar` | acoustic guitar with steel or nylon strings | `guitar_` |
 | `electric_guitar` | electric guitar without an amplifier | `electric_guitar_` |
@@ -49,8 +49,17 @@ Write notes in the range that the real instrument has; far outside it the sound 
 | `mandolin` | mandolin with four pairs of strings | `mandolin_` |
 | `twelve_string` | acoustic guitar with six pairs of strings | `twelve_string_` |
 | `banjo` | banjo with five strings, or tenor banjo with four | `banjo_` |
+| `solo_strings` | violin, viola, cello, double bass | `solo_strings_` |
+| `string_section` | string section, sustained or tremolo | `string_section_` |
+| `woodwind` | clarinet, oboe, bassoon, saxophones, flutes, recorder, shakuhachi, pan flute | `woodwind_` |
+| `orchestral_brass` | trumpet, trombone, horn, tuba, brass section | `orchestral_brass_` |
+| `pipe_organ` | organ with four stops | `pipe_organ_` |
+| `free_reed` | accordion, harmonica | `free_reed_` |
+| `plucked_string` | harp, harpsichord, koto, shamisen, sitar, clavinet, pizzicato | `plucked_string_` |
+| `chromatic_percussion` | marimba, xylophone, vibraphone, glockenspiel, celesta, music box, kalimba, electric piano | `chromatic_percussion_` |
+| `singer` | one singer or a choir | `singer_` |
 
-Envelopes, filter, LFOs, pan, chorus and saturation work for the models from `wavetable` to `vocal`. The piano, the guitars, the basses and the other models from `concert_grand` on take their own parameters, `chorus_`, `saturation`, `output_width` and `master_gain`. `electric_guitar` and `electric_bass` also take `filter_mode`, `filter_cutoff` and `filter_resonance`, for the whole instrument.
+Envelopes, filter, LFOs, pan, chorus and saturation work for the models from `wavetable` to `vocal`. The models from `concert_grand` on (piano, guitars, basses, orchestral instruments, organ, percussion, singers) take their own parameters, `chorus_`, `saturation`, `output_width` and `master_gain`. `electric_guitar` and `electric_bass` also take `filter_mode`, `filter_cutoff` and `filter_resonance`, for the whole instrument.
 
 In `bowed`, `flute`, `reed`, `brass` and `vocal`:
 
@@ -61,7 +70,7 @@ In `bowed`, `flute`, `reed`, `brass` and `vocal`:
 
 ## Guitars, basses and their relatives
 
-One track is one instrument with its real number of strings. It chooses strings and frets by itself, and a string plays one note at a time. This is true for `acoustic_guitar` and all models after it.
+One track is one instrument with its real number of strings. It chooses strings and frets by itself, and a string plays one note at a time. This is true for the models from `acoustic_guitar` to `banjo`.
 
 - Three or more notes that start together are a stroke, on every instrument but the basses. Write the lowest first for a down stroke and the highest first for an up stroke. An up stroke reaches only the upper `guitar_strum_up_strings` strings. `guitar_strum_` and `guitar_chord_change_gap` work for all of them.
 - `technique` of a note is played: `hammer`, `pull`, `slide`, `gliss`, `bend`, `vibrato`, `mute`, `palm_mute`, `harmonic`, `dead_note`, `brush`, on basses also `slap` and `pop`. So are `articulation: "let_ring"`, `"staccato"` and `"accent"`.
@@ -71,6 +80,18 @@ One track is one instrument with its real number of strings. It chooses strings 
 - `electric_bass_slap` slaps plain notes on the low strings and pops them on the two high ones. `electric_bass_fretless` takes the frets away.
 - `electric_bass_string_count: 5` and the same for the other basses add a low B. `ukulele_low_g` tunes the fourth string an octave lower.
 - `mandolin_tremolo_rate` above 1 repeats held notes, about 12 for a quick tremolo.
+
+## Strings, winds, percussion and singers
+
+The models from `solo_strings` to `singer` compute the strings, tubes, reeds, bars and throats themselves. Choose an instrument by its preset.
+
+- Solo instruments (`solo_strings`, `woodwind`, `orchestral_brass` but its section, `singer` but its choir) play one line. Let a note overlap the next one for a slur; leave a gap for a new attack. `articulation: "legato"` also slurs notes that only touch, and `"staccato"` shortens the bow.
+- Notes of a solo instrument that start together are a chord: double stops on strings, up to four players on winds. For chords use a section: `strings_wide`, `brass_pop`, `choir_aah`.
+- Velocity is the bow, the breath or the stroke: louder and mostly brighter. `church_organ` and `harpsichord` keep their loudness; for the organ open and shut its stops.
+- The pressure of a note swells a note that is held. Its volume fades it.
+- The sustain pedal holds sections, organ, accordion, plucked strings and percussion, but not solo strings, winds and singers.
+- `singer_vowel` moves the mouth while a note is held. The `_vibrato` parameters are factors: 0 none, 1 usual, 2 twice as much.
+- There is no envelope and no filter. For another attack change the velocity; for a darker tone put `EQ` after it.
 
 ## Which parameter for which wish
 

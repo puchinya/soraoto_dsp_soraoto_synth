@@ -29,12 +29,14 @@ function shownWith(model: string): Set<string> {
 }
 
 const WAVES = /^(?:osc_|sub_|noise_|unison_|fm_|ring_|pulse_|hard_|sync_|phase_|stereo_spread|timbre_to_position|lfo2_position|voice_timbre_spread)/;
-const PLAYERS = "unison_voices|unison_detune|stereo_spread", STRUM = "guitar_strum_|guitar_chord_", FILTER = "filter_(?:mode|cutoff|resonance)$", PEDALS = /^(?:sustain|sostenuto)_pedal$/;
+const PLAYERS = "unison_voices|unison_detune|stereo_spread", STRUM = "guitar_strum_|guitar_chord_", FILTER = "filter_(?:mode|cutoff|resonance)$", PEDALS = /^(?:sustain|sostenuto)_pedal$/, SUSTAIN = "sustain_pedal$";
 /** The settings that belong to a model alone, and those that it takes from the others. */
 const own: Record<string, [string | RegExp, string?]> = {
   wavetable: [WAVES], pluck: ["pluck_"], tine: ["tine_"], bowed: ["bow_", PLAYERS], flute: ["flute_", PLAYERS], reed: ["reed_", PLAYERS], brass: ["brass_", PLAYERS], vocal: ["vocal_", PLAYERS],
   concert_grand: ["piano_", PEDALS.source], acoustic_guitar: ["guitar_"], electric_guitar: ["electric_guitar_", `${STRUM}|${FILTER}`], electric_bass: ["electric_bass_", FILTER], acoustic_bass: ["acoustic_bass_"],
   upright_bass: ["upright_bass_"], ukulele: ["ukulele_", STRUM], mandolin: ["mandolin_", STRUM], twelve_string: ["twelve_string_", STRUM], banjo: ["banjo_", STRUM],
+  solo_strings: ["solo_strings_"], string_section: ["string_section_", SUSTAIN], woodwind: ["woodwind_"], orchestral_brass: ["orchestral_brass_"], pipe_organ: ["pipe_organ_", SUSTAIN], free_reed: ["free_reed_", SUSTAIN],
+  plucked_string: ["plucked_string_", SUSTAIN], chromatic_percussion: ["chromatic_percussion_", SUSTAIN], singer: ["singer_"],
 };
 const is = (what: string | RegExp | undefined, path: string) => what !== undefined && (typeof what === "string" ? new RegExp(`^(?:${what})`) : what).test(path);
 const ALWAYS = ["engine_model", "master_gain", "chorus_mix", "chorus_rate", "chorus_depth", "chorus_feedback", "saturation", "output_width"];

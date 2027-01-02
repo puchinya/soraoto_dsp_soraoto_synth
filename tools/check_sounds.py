@@ -4,7 +4,11 @@
 The limits stand in the tools that measure: `tools/pitch-check/src/lib.rs` (pitch), `examples/check.rs` (the whole range of an instrument),
 `tools/noise-audit/src/lib.rs` (noise). Nobody judges a number here. What is over a limit and still no fault stands with its reason and its own
 limit in `experiments/instrument-models/exceptions.json`; everything else over a limit fails. An exception that is not needed any more
-fails too. Ends with 1 if anything failed or could not run. What it cannot decide is how a sound pleases: that is for the owner's ears."""
+fails too. Ends with 1 if anything failed or could not run. What it cannot decide is how a sound pleases: that is for the owner's ears.
+
+What was found is kept for every checkout of this repository on this computer. A sound is checked again when a source changes that it is made
+of: a change of the winds leaves the strings as they were found. `--again` checks it all the same."""
+import hashlib
 import json
 import os
 import re
@@ -40,6 +44,93 @@ def sounds():
     return re.findall(r'\("([a-z_]+)", "', text[text.index("pub const ALL") :].split("];")[0])
 
 
+def files(*folders, but=(".md", "/src/tests.rs", ".test.ts")):
+    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", *folders, "Cargo.toml", "Cargo.lock"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+    return sorted(n for n in set(listed) if n and not n.endswith(but) and (ROOT / n).is_file())
+
+
+def total(names):
+    """The sum of these sources and the compiler."""
+    global compilers
+    compilers = compilers or b"".join(subprocess.run(c, cwd=ROOT, capture_output=True, check=True).stdout for c in (["rustc", "-vV"], ["node", "--version"]))
+    of = hashlib.sha256(compilers)
+    for name in names:
+        of.update(f"{name}\0".encode() + hashlib.sha256((ROOT / name).read_bytes()).digest())
+    return of.hexdigest()
+
+
+compilers = b""
+
+
+def sources():
+    """The sum of all that the checks are made of. Texts and unit tests are not."""
+    return total(files("crates", "tools", "metadata", "experiments/instrument-models"))
+
+
+MODELS = "crates/instruments/"
+# The model that each sound is played on.
+PLAYED = {
+    "violin": "violin viola cello contrabass strings_wide tremolo_strings",
+    "wind": "clarinet oboe bassoon alto_sax tenor_sax concert_flute piccolo recorder shakuhachi pan_flute trumpet trombone french_horn tuba brass_pop church_organ",
+    "free": "accordion harmonica",
+    "plucked": "harp_glass harpsichord koto shamisen sitar clavinet pizzicato_strings",
+    "bars": "ep_keys celesta kalimba music_box marimba xylophone vibraphone glockenspiel",
+    "voice": "vocal_ah choir_aah",
+}
+
+
+def made_of():
+    """{model: the files of `crates/instruments` that it uses, and those they use}, read from the files themselves: a module
+    reaches another one only by `crate::`, `super::`, `use` and `mod`, or takes in the file by its name."""
+    own = [n for n in files(MODELS) if n.startswith(MODELS)]
+    called = [n for n in own if Path(n).name not in ("lib.rs", "build.rs", "Cargo.toml")]
+    uses = {}
+    for n in own:
+        text = re.sub(r"^\s*//.*$|\s//\s.*$", "", (ROOT / n).read_text("utf-8"), flags=re.M) if n.endswith(".rs") else ""
+        ways = " ".join(re.findall(r"\buse\s[^;]*;|\b(?:crate|super|self)::\w+|\bmod\s+\w+\s*;", text))
+        taken = {Path(t).name for t in re.findall(r"\"([^\"\n]*\.(?:rs|txt))\"", text)}
+        uses[n] = {m for m in called if m != n and (Path(m).name in taken or re.search(rf"\b{re.escape(Path(m).stem)}\b", ways))}
+        # What the build script wrote.
+        if "OUT_DIR" in text and not n.endswith("build.rs"):
+            uses[n].add(MODELS + "build.rs")
+    found = {}
+    for model in PLAYED:
+        # The winds of the checks practise: `practise.rs` stands between.
+        todo = {f"{MODELS}src/{m}.rs" for m in ([model, "practise"] if model == "wind" else [model])}
+        found[model] = set()
+        while todo:
+            n = todo.pop()
+            found[model].add(n)
+            todo |= uses[n] - found[model]
+    return found
+
+
+def keys(names):
+    """{sound: the sum of what it is made of}"""
+    model = {n: m for m, all_ in PLAYED.items() for n in all_.split()}
+    made = made_of()
+    somewhere = set().union(*made.values())
+    # The checks play the models without the player of the product, and the exceptions are only looked at in the report.
+    beside = {MODELS + "src/player.rs", "experiments/instrument-models/exceptions.json"}
+    shared = files("crates/instruments", "crates/plucked-string-core", "tools/pitch-check", "tools/noise-audit", "tools/check_sounds.py", "experiments/instrument-models")
+    sums = {m: total(n for n in shared if n not in beside and (n in made[m] or n not in somewhere)) for m in made}
+    # A sound that is not in the list depends on everything.
+    return {n: sums[model[n]] if n in model else sources() for n in names}
+
+
+def store():
+    """Shared by the checkouts of this repository, and not taken away by `cargo clean`."""
+    shared = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    return Path(shared).parent / "samples_out/checked"
+
+
+def keep(path, what):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(what, ensure_ascii=False), "utf-8")
+    part.replace(path)
+
+
 def noise(name):
     """[(what, its numbers, the line that says why)]"""
     _, text = run([ROOT / "target/release/noise-audit", FILES / f"{name}_new.wav"])
@@ -53,7 +144,35 @@ def noise(name):
 
 
 def main():
-    want = sys.argv[1:] or sounds()
+    again = "--again" in sys.argv
+    asked = [a for a in sys.argv[1:] if a != "--again"] or sounds()
+    whole, key = sources(), keys(asked)
+    at = lambda name: store() / name / f"{key[name][:16]}.json"
+    tools = store() / "tools" / f"{whole[:16]}.json"
+    read = lambda path: json.loads(path.read_text("utf-8")) if path.exists() and not again else {}
+    known = {n: k for n in asked if (k := read(at(n)))}
+    general, together = read(tools), []
+    # The tools and the bits of the module are checked with one sound if nothing else is asked.
+    want = [n for n in asked if n not in known] or ([] if general else asked[:1])
+    found = {n: known[n]["found"] for n in known}
+    if want:
+        fresh, more, together = check(want)
+        # Sources that changed meanwhile would make this the answer to another question.
+        if sources() != whole:
+            sys.exit("BLOCKED: a source changed while the checks ran. Run them again.")
+        general = more
+        found.update(fresh)
+        if not any(code for code, _ in more.values()):
+            keep(tools, general)
+            for name in want:
+                if not any("NOT RUN" in str(f) for f in fresh[name]) or name in together:
+                    keep(at(name), {"found": fresh[name], "together": name in together})
+    together = sorted({*together, *(n for n in known if n not in want and known[n]["together"])})
+    print(f"{len(want)} checked now, {len(asked) - len(want)} known from before, whose sources are the same")
+    report(asked, found, general, together)
+
+
+def check(want):
     cores = max(2, (os.cpu_count() or 4) - 2)
     must(["cargo", "build", "--profile", "quick", "--bins", "--example", "audition", "--example", "check"])
     must(["cargo", "build", "--release", "-p", "pitch-check", "-p", "noise-audit"], ROOT)
@@ -113,7 +232,10 @@ def main():
         general["SIMD in the module, and none that differs between processors"] = ("f32x4.mul" not in text or "relaxed" in text, "")
     else:
         general["SIMD in the module"] = (1, "NOT RUN: wasm-objdump (wabt) is missing")
+    return found, general, together
 
+
+def report(want, found, general, together):
     allowed = [e for e in json.loads((LAB / "exceptions.json").read_text("utf-8")) if e["sound"] in want]
     used, failed = set(), 0
     for name in want:

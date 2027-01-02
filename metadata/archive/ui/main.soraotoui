@@ -21,6 +21,11 @@ ui SoraotoSynth {
   style mandolin { image: "knob.webp"  frames: 61  color: "#e08f4f" }
   style twelve { image: "knob.webp"  frames: 61  color: "#d9a441" }
   style banjo { image: "knob.webp"  frames: 61  color: "#d8d2c0" }
+  style orchestra { image: "knob.webp"  frames: 61  color: "#d98b6a" }
+  style winds { image: "knob.webp"  frames: 61  color: "#9fd08a" }
+  style pipes { image: "knob.webp"  frames: 61  color: "#b9b3e0" }
+  style mallet { image: "knob.webp"  frames: 61  color: "#ffb37a" }
+  style voice { image: "knob.webp"  frames: 61  color: "#f29ac0" }
   style bright { image: "knob.webp"  frames: 61  color: "#5ab4f0" }
   style moving { image: "knob.webp"  frames: 61  color: "#ab8ff6" }
   style wide { image: "knob.webp"  frames: 61  color: "#62cf9d" }
@@ -50,6 +55,8 @@ ui SoraotoSynth {
       wooden: "ボディ" air_boom: "エアレゾナンス" shine: "ブライトネス" when_full: "弦の割り当て" glide_in: "ピッチグライド" out_of_tune: "ドリフト" sway: "カップリング"
       mics: "マイク" near: "マイク位置" room: "ルーム" room_size: "ルームサイズ" press: "ドライブ"
       kind_of: "モデル" string_kind: "弦の種類" count: "弦の数" no_frets: "フレットレス" low_g: "ロー G" slap: "スラップ" controls: "コントロール" tone_page: "トーン / 弦" knob_volume: "ボリューム" tone: "トーン" low: "ベース" high: "トレブル" nail: "爪" fingertip: "指先の柔らかさ" growl: "グロウル" pair: "複弦" apart: "デチューン" late: "2本目の遅れ" tremolo: "トレモロ" octaves: "オクターブ弦" head: "ヘッドの張り" mute_weight: "ミュート" give: "ブリッジの動き"
+      instrument: "楽器" stops: "ストップ" technique: "奏法" eight: "プリンシパル 8'" four: "プリンシパル 4'" two: "プリンシパル 2'" sixteen: "ブルドン 16'" motor: "モーター" sings: "歌い手"
+      say_line: "前の音を押さえたまま次の音を弾くとスラーになります。同時に弾いた音は和音になります。"
       say_strum: "3音以上を同時に鳴らすとストラムになります。低い音から書くとダウン、高い音から書くとアップです。"
     }
     en {
@@ -73,6 +80,8 @@ ui SoraotoSynth {
       wooden: "Body" air_boom: "Air boom" shine: "Brightness" when_full: "When strings run out" glide_in: "Pitch glide" out_of_tune: "Tuning drift" sway: "Coupling"
       mics: "Microphones" near: "Hole to neck" room: "Room" room_size: "Room size" press: "Drive"
       kind_of: "Model" string_kind: "Strings" count: "Number of strings" no_frets: "Fretless" low_g: "Low G" slap: "Slap" controls: "Controls" tone_page: "Tone & strings" knob_volume: "Volume" tone: "Tone" low: "Bass" high: "Treble" nail: "Nail" fingertip: "Soft fingertip" growl: "Growl" pair: "Pairs of strings" apart: "Detune" late: "Second string" tremolo: "Tremolo" octaves: "Octave strings" head: "Head tension" mute_weight: "Mute" give: "Bridge"
+      instrument: "Instrument" stops: "Stops" technique: "Technique" eight: "Principal 8'" four: "Principal 4'" two: "Principal 2'" sixteen: "Bourdon 16'" motor: "Motor" sings: "Singer"
+      say_line: "A note that begins while another is held is a slur. Notes that begin together are a chord."
       say_strum: "Three or more notes at once are a strum: down when the lowest is written first, up when the highest is."
     }
   }
@@ -474,6 +483,142 @@ ui SoraotoSynth {
             group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
           }
         }
+      }
+    } else when engine_model == solo_strings {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select solo_strings_model { label: @kind_of }
+          knob solo_strings_vibrato { style: orchestra  size: large  label: @vibrato }
+        }
+        note @say_line
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == string_section {
+      group {
+        title: @players
+        row {
+          gap: 14
+          select string_section_technique { label: @technique }
+          knob string_section_vibrato { style: orchestra  size: large  label: @vibrato }
+          toggle sustain_pedal { label: @sustain }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == woodwind {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select woodwind_model { label: @kind_of }
+          knob woodwind_vibrato { style: winds  size: large  label: @vibrato }
+        }
+        note @say_line
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == orchestral_brass {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select orchestral_brass_model { label: @kind_of }
+          knob orchestral_brass_vibrato { style: brass  size: large  label: @vibrato }
+        }
+        note @say_line
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == pipe_organ {
+      group {
+        title: @stops
+        row {
+          gap: 14
+          knob pipe_organ_bourdon_16 { style: pipes  size: large  label: @sixteen }
+          knob pipe_organ_principal_8 { style: pipes  size: large  label: @eight }
+          knob pipe_organ_principal_4 { style: pipes  size: large  label: @four }
+          knob pipe_organ_principal_2 { style: pipes  size: large  label: @two }
+          toggle sustain_pedal { label: @sustain }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == free_reed {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select free_reed_model { label: @kind_of }
+          knob free_reed_vibrato { style: winds  size: large  label: @vibrato }
+          toggle sustain_pedal { label: @sustain }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == plucked_string {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select plucked_string_model { label: @kind_of }
+          toggle sustain_pedal { label: @sustain }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == chromatic_percussion {
+      group {
+        title: @instrument
+        row {
+          gap: 14
+          select chromatic_percussion_model { label: @kind_of }
+          knob chromatic_percussion_motor { style: mallet  size: large  label: @motor }
+          toggle sustain_pedal { label: @sustain }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
+      }
+    } else when engine_model == singer {
+      group {
+        title: @sings
+        row {
+          gap: 14
+          select singer_model { label: @kind_of }
+          knob singer_vowel { style: voice  size: large  label: @vowel }
+          knob singer_vibrato { style: voice  size: large  label: @vibrato }
+        }
+      }
+      row {
+        gap: 12  align: stretch
+        group { title: @chorus  grow: 1  row { knob chorus_mix { style: wide  label: @mix } knob chorus_rate { style: wide  label: @rate } knob chorus_depth { style: wide  label: @depth } knob chorus_feedback { style: wide  label: @back } } }
+        group { title: @output  grow: 1  row { knob saturation { style: wide  label: @dirt } knob output_width { style: wide  label: @total } } }
       }
     } else when engine_model == concert_grand {
       row {
