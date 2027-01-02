@@ -259,7 +259,7 @@ impl Player {
             Woodwind => { let airy = self.settings[2].clamp(0.0, 10.0); for w in self.winds() { (w.vibrato, w.airy) = (WOODS[model].1 * much, airy); } }
             OrchestralBrass => { let usual = if model == 4 { 0.1 } else { BRASS[model].1 }; for w in self.winds() { w.vibrato = usual * much; } }
             FreeReed => for v in self.reeds() { v.tremble = if model == 1 { 0.25 * much } else { 0.0 }; },
-            ChromaticPercussion => { let hard = self.settings[2].clamp(0.0625, 16.0); for b in self.bars() { (b.fan_hz, b.hard) = (if model == 2 { much } else { 0.0 }, hard); } }
+            ChromaticPercussion => { let hard = self.settings[2].clamp(0.6, 16.0); for b in self.bars() { (b.fan_hz, b.hard) = (if model == 2 { much } else { 0.0 }, hard); } }
             Singer => { let much = self.settings[2]; for v in self.singers() { v.vibrato = if model == 0 { 0.5 } else { 0.4 } * much; } }
             PipeOrgan | PluckedString => {}
         }

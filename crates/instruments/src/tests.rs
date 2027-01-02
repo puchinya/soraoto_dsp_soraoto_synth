@@ -337,14 +337,53 @@ fn every_instrument_is_in_tune_at_every_rate() {
 /// More breath beside the tone is only more air: the lowest notes, blown softly, keep their pitch.
 #[test]
 fn more_breath_does_not_bend_a_note() {
-    let cases: Vec<_> = [50, 58, 34, 49, 44, 60, 74, 72, 62, 60].into_iter().enumerate().flat_map(|(m, low)| [(m, low as f32), (m, low as f32 + 1.0), (m, low as f32 + 12.0)]).collect();
+    // Both ends of the range: noise inside the tube throws the lowest notes into another register and blurs the highest ones.
+    let cases: Vec<_> = WOODWINDS.into_iter().enumerate().flat_map(|(m, (low, high))| [low, low + 1, low + 12, high - 1, high].map(move |k| (m, k as f32))).collect();
     let off = std::sync::Mutex::new(vec![]);
     each(&cases, |&(m, k)| {
-        let play = |airy| { let mut p = player(Woodwind, m, RATE); p.set(&[m as f32, 0.0, airy], false); p.note_on(1, k, 0.3, 0); let x = run(&mut p, 48_000, 128); pitch_check::judge(&x[19_200..48_000], RATE as f64, k as f64).cents };
+        let play = |airy| { let mut p = player(Woodwind, m, RATE); p.set(&[m as f32, 0.0, airy], false); p.note_on(1, k, 0.3, 0); let x = run(&mut p, 48_000, 128); pitch_check::judge(&x[19_200..48_000], RATE as f64, k as f64) };
         let (usual, airy) = (play(1.0), play(8.0));
-        if (usual - airy).abs() > 5.0 { off.lock().unwrap().push(format!("{m} at {k}: {usual:+.1} and {airy:+.1} cents")); }
+        if usual.fault.is_some() || airy.fault.is_some() || (usual.cents - airy.cents).abs() > 5.0 { off.lock().unwrap().push(format!("{m} at {k}: {usual:?} and {airy:?}")); }
     });
     let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The keys that the presets recommend for the woodwinds, in the order of the models.
+const WOODWINDS: [(i32, i32); 10] = [(50, 89), (58, 88), (34, 72), (49, 80), (44, 75), (60, 93), (74, 103), (72, 96), (62, 86), (60, 91)];
+const BRASSES: [(i32, i32); 4] = [(54, 82), (40, 72), (41, 77), (28, 58)];
+
+/// The ends of `chromatic_percussion_hardness`.
+const HARD: (f32, f32) = (0.6, 16.0);
+/// With a setting at either end, the keys stay as even as the sound checks ask, and none gets lost.
+#[test]
+fn hardness_keeps_the_keys_even() {
+    const RANGES: [(i32, i32); 8] = [(45, 91), (65, 103), (53, 89), (79, 103), (60, 103), (65, 96), (53, 84), (36, 91)];
+    let cases: Vec<_> = (0..8).flat_map(|m| [HARD.0, 1.0, HARD.1].into_iter().flat_map(move |h| [0.3, 0.9].map(|v| (m, h, v)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(m, h, v)| {
+        let levels: Vec<f32> = (RANGES[m].0..=RANGES[m].1).map(|k| { let mut p = player(ChromaticPercussion, m, RATE); p.set(&[m as f32, 0.0, h], false); p.note_on(1, k as f32, v, 0); level(&run(&mut p, 9_600, 512)[..9_600]) }).collect();
+        let step = levels.windows(2).fold(0.0f32, |s, l| s.max((l[1] - l[0]).abs()));
+        let mut sorted = levels.clone(); sorted.sort_by(f32::total_cmp); let usual = sorted[sorted.len() / 2];
+        if sorted[0] < usual - 10.0 { off.lock().unwrap().push(format!("{m} with hardness {h} at {v}: a key at {:.0} dB, usually {usual:.0}", sorted[0])); }
+        if step > 6.0 { off.lock().unwrap().push(format!("{m} with hardness {h} at {v}: a step of {step:.1} dB")); }
+    });
+    let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// No key at the edge of the range fails to speak when it is blown softly.
+#[test]
+fn soft_notes_speak_in_the_whole_range() {
+    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.1, 0.3].map(|v| (i, r, v)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(i, r, v)| {
+        let (f, m, (low, high)) = if i < 10 { (Woodwind, i, WOODWINDS[i]) } else { (OrchestralBrass, i - 10, BRASSES[i - 10]) };
+        let levels: Vec<f32> = (low..=high).map(|k| { let mut p = player(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; let x = run(&mut p, n * 7 / 10, 512); level(&x[n * 2 / 5..n * 7 / 10]) }).collect();
+        let mut sorted = levels.clone(); sorted.sort_by(f32::total_cmp); let usual = sorted[sorted.len() / 2];
+        for (k, l) in (low..=high).zip(&levels) { if *l < usual - 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {l:.0} dB, usually {usual:.0}")); } }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
     assert!(off.is_empty(), "{off:#?}");
 }
 

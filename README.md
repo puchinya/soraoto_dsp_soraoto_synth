@@ -111,7 +111,6 @@ node tools/render_songs.ts
 ```text
 crates/
   soraoto-synth/     プラグイン本体（パラメータ、発音、フィルタ、変調、出力）
-  physical/          弦、管、リード、金管、声の物理モデル
   grand-piano/       グランドピアノ
   acoustic-guitar/   アコースティックギターを音源モデルとして鳴らす
   instruments/       弦、管、オルガン、声、鍵盤打楽器の物理モデルと奏者

@@ -99,6 +99,12 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             let ideal = 0.12 * ((v - 0.6) * 2.0).exp2_s();
             wrong += unsteady + cents(p, f).abs().min(1000.0) + (cents(p, f).abs() - 6.0).max(0.0) * 40.0 + (0.97 - sure).max(0.0) * 600.0 + ((level.max(1e-5) / ideal).log2_s().abs() - 1.0).max(0.0) * 60.0;
         }
+        // Too little breath does not move a reed at all. The softest note must still speak, so the player finds a way with enough of it.
+        if plan(kind).way == Way::Reed { for (v, seed) in [(0.1, 51), (0.2, 52), (0.3, 53)] {
+            if wrong >= best.0 { break; }
+            let (.., level, _) = hear(&t, v, 0x77 * seed);
+            if level < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 { wrong += 200.0; }
+        } }
         // A reed starts in another register now and then, by the chance of its breath: only many attacks show how often.
         if plan(kind).way == Way::Reed { for i in 0..REEDS {
             if wrong >= best.0 { break; }

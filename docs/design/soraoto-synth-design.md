@@ -11,7 +11,7 @@
 
 ## 1. 範囲と決定
 
-Soraoto Synthのデータの担当、実行時の境界、録音に基づくグランドピアノの調整を扱う。DSPは`crates/`の`soraoto-synth`、`physical`、`grand-piano`、`acoustic-guitar`、`fretted`にある。ギターとベースの弦と胴は、`plucked-string-core`と楽器ごとの`*-core`が計算する。その作りは[撥弦楽器の設計](plucked-string-design.md)にある。soraotoDSLは配布物だけを使い、ここのソースを持たない。
+Soraoto Synthのデータの担当、実行時の境界、録音に基づくグランドピアノの調整を扱う。DSPは`crates/`の`soraoto-synth`、`instruments`、`grand-piano`、`acoustic-guitar`、`fretted`にある。ギターとベースの弦と胴は、`plucked-string-core`と楽器ごとの`*-core`が計算する。その作りは[撥弦楽器の設計](plucked-string-design.md)にある。soraotoDSLは配布物だけを使い、ここのソースを持たない。
 
 保存する設定は、プロジェクトのDSLが共通の`PluginConfigurationV1`で持つ。再読み込みでは、DSLの設定を読み、Pluginを作るか再利用し、factory presetと公開パラメータを適用し、一時的なキャッシュとDSPの状態を作り直す。発音、弦、響板の状態は一時的なもので、Pluginが持つ永続的な状態はない。
 
