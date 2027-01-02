@@ -15,8 +15,8 @@ const REEDS: u32 = 24;
 const SOFT: u64 = 144;
 /// Notes of a reed that are held for three seconds. Each is judged four times on its way, which finds more than many notes judged at their end.
 const HELD: u64 = 48;
-/// Notes of a reed that begin bent: eight breaths for each of four strengths and four bends.
-const BENT: u64 = 128;
+/// Notes of a reed that begin bent: eight breaths for each of five strengths and four bends.
+const BENT: u64 = 160;
 /// Scoops of a reed: four breaths for each of three strengths, two bends and three times.
 const SCOOP: u64 = 72;
 /// The lowest and the highest key that a reed is made for.
@@ -186,9 +186,9 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
         // A note may begin bent, from silence or soon after another one that did.
         if plan(kind).way == Way::Reed { for i in 0..BENT {
             if wrong >= best.0 { break; }
-            let (v, by) = ([0.1, 0.3, 0.4, 0.6][i as usize % 4], [-7.0f64, -5.0, -2.0, 2.0][i as usize / 4 % 4]); let to = midi + by as i32;
+            let (v, by) = ([0.1, 0.3, 0.4, 0.5, 0.6][i as usize % 5], [-7.0f64, -5.0, -2.0, 2.0][i as usize / 5 % 4]); let to = midi + by as i32;
             let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (500 + i));
-            for again in 0..=i / 16 % 2 {
+            for again in 0..=i / 20 % 2 {
                 if again > 0 { w.off(); listen(&mut w, 0.2); }
                 // The bend waits until the tongue has stopped the note before.
                 w.note(&t, v, false); w.next(); while !w.lead(v, (by / 12.0).exp2_s(), 64) { w.next(); } listen(&mut w, 0.5);

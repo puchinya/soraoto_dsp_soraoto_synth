@@ -429,7 +429,7 @@ const FAR: &[(Family, usize, i32, f32, bool, f64)] = &[
 fn a_note_that_begins_bent_speaks() {
     let end = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.3 <= c.2.0 + 2 || c.3 >= c.2.1 - 2;
     let reed = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.0 == Woodwind && c.1 < 5;
-    let cases: Vec<_> = winds(&[0.3, 0.4, 1.0]).into_iter().filter(|c| if reed(c) { end(c) || c.5 < 0.5 } else { end(c) && c.5 != 0.4 }).flat_map(|c| [-12.0f32, -7.0, -5.0, -2.0, 2.0].into_iter().filter(move |by| match *by { -7.0 => reed(&c), -12.0 => end(&c) || c.4 > 44_100.0 && c.5 < 0.35, _ => true }).map(move |by| (c, by))).collect();
+    let cases: Vec<_> = winds(&[0.3, 0.4, 0.5, 1.0]).into_iter().filter(|c| if reed(c) { end(c) || c.5 < 0.9 } else { end(c) && c.5 != 0.4 && c.5 != 0.5 }).flat_map(|c| [-12.0f32, -7.0, -5.0, -2.0, 2.0].into_iter().filter(move |by| c.5 != 0.5 || *by == -7.0).filter(move |by| match *by { -7.0 => reed(&c), -12.0 => end(&c) || c.4 > 44_100.0 && c.5 < 0.35, _ => true }).map(move |by| (c, by))).collect();
     let (off, known) = (std::sync::Mutex::new(vec![]), std::sync::Mutex::new(vec![false; FAR.len()]));
     each(&cases, |&(c, by)| {
         let (f, m, _, k, r, v) = c; let mut p = plain(f, m, r); let n = r as usize;
