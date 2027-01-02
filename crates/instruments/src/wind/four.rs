@@ -264,7 +264,7 @@ fn jets(w: &mut Four, out: &mut [V]) {
     let mut tube = |w: &mut Four, out: &mut [V], jet: &[V; AHEAD], blown: &[V; AHEAD], heard: &[V; AHEAD]| {
         for (i, o) in out.iter_mut().enumerate().take(AHEAD) {
             let c = air.coming;
-            let (here, far) = air.process::<true>(w, kick * (jet[i] - half * c * c.abs().min(c3_0)));
+            let (here, far) = air.process::<true>(w, kick * (jet[i] - half * c * c.abs().min(c3_0).min(c2_0 / (kick * air.at_once))));
             for (w, x) in w.iter_mut().flatten().zip(here.to_array()) { w.delay[w.pos & 8191] = x; w.pos = w.pos.wrapping_add(1); }
             h2 = h2 + (far + blown[i] - h2) * mouth; h3 = h3 + (h2 - h3) * mouth;
             *o = h3 * heard[i];

@@ -268,9 +268,13 @@ impl Player {
     /// A note that dies away while its key is down.
     fn dies(&self) -> bool { matches!(self.family, PluckedString | ChromaticPercussion) }
 
+    /// The lowest and the highest key that this instrument reaches.
+    fn range(&self) -> (f32, f32) {
+        match self.family { SoloStrings => Violin::range(STRINGS[self.model].0), StringSection => (28.0, 106.0), PluckedString => (24.0, 108.0), _ => (12.0, 120.0) }
+    }
     /// The pitch that a key has on this instrument: what it cannot reach at all sounds in another octave.
     fn reach(&self, pitch: f32) -> f32 {
-        let (low, high) = match self.family { SoloStrings => Violin::range(STRINGS[self.model].0), StringSection => (28.0, 106.0), PluckedString => (24.0, 108.0), _ => (12.0, 120.0) };
+        let (low, high) = self.range();
         // Far beyond any key a step of an octave would be lost in the number.
         let mut p = pitch.clamp(-1200.0, 1200.0);
         while p < low { p += 12.0; }
@@ -343,7 +347,7 @@ impl Player {
                 let mut pitch = pitch + step; while pitch > 120.0 { pitch -= 12.0; }
                 if let Some(t) = learnt(kind, pitch as f64, rate) { let i = s * self.ranks + r; self.winds()[i].note(&t, velocity as f64, slur); }
             },
-            FreeReed => { let set = if self.model == 0 { ACCORDION } else { HARMONICA }; self.reeds()[s].note(pitch, velocity, set) }
+            FreeReed => { let set = if self.model == 0 { ACCORDION } else { HARMONICA }; let (bend, top) = (self.seats[s].now[0], self.range().1); let v = &mut self.reeds()[s]; v.bend = bend.min(top - pitch); v.note(pitch, velocity, set) }
             PluckedString => self.strings().note(id, pitch, velocity),
             ChromaticPercussion => self.bars()[s].note(pitch, velocity),
             Singer => { let vowel = self.settings[1]; self.singers()[s].note(pitch, velocity, vowel, slur) }
@@ -406,6 +410,8 @@ impl Player {
         let waits = self.family == PluckedString && self.strings().waits();
         // Tubes and throats are costly to change, and glide from one change to the next by themselves.
         let heavy = matches!(self.family, Woodwind | OrchestralBrass | PipeOrgan | Singer);
+        // There the fingerboard ends, or the shortest tube, also for a bend. A string that is plucked may be pulled on.
+        let top = self.range().1.max(if self.family == PluckedString { 120.0 } else { 0.0 });
         for s in 0..self.count {
             let seat = &mut self.seats[s];
             if !seat.sounds { continue; }
@@ -418,7 +424,8 @@ impl Player {
             for i in 0..2 { let d = seat.want[i] - seat.now[i]; seat.now[i] = if d.abs() < 1e-3 { seat.want[i] } else { seat.now[i] + 0.15 * d }; }
             seat.due |= was[..2] != seat.now[..2];
             if !seat.due && self.family != Singer || heavy && self.clock % HEAVY != 0 && seat.began >= HEAVY as u32 { continue; }
-            let (pitch, loud, id, bend) = (seat.pitch + seat.now[0], seat.velocity + (1.0 - seat.velocity) * seat.now[1], seat.id, seat.now[0]);
+            let bend = seat.now[0].min(top - seat.pitch);
+            let (pitch, loud, id) = (seat.pitch + bend, seat.velocity + (1.0 - seat.velocity) * seat.now[1], seat.id);
             seat.due = false;
             match self.family {
                 SoloStrings | StringSection => { let (v, id) = if self.family == SoloStrings { (0, s as u64 + 1) } else { (s, 1) }; let v = &mut self.violins()[v]; v.bend(id, pitch as f64); v.swell(id, loud as f64); }

@@ -237,7 +237,9 @@ impl Wind {
                 // The jet pushes the air in the mouth hole back and forth.
                 let push = -jet;
                 let c = self.air.coming;
-                let v = self.air.process(self.kick * (1.5 * push - 0.5 * c * c.abs().min(3.0)));
+                // What it loses there, at most all of the pressure: more would throw the air back, harder each time, while a tube becomes a much smaller one.
+                let most = 2.0 / (self.kick * self.air.at_once);
+                let v = self.air.process(self.kick * (1.5 * push - 0.5 * c * c.abs().min(3.0).min(most)));
                 self.delay[self.pos & 8191] = v.0; self.pos = self.pos.wrapping_add(1);
                 // The air swallows and scatters what is far above the cutoff of the holes.
                 let k = self.fixed.mouth;

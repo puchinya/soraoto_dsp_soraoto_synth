@@ -76,7 +76,7 @@ impl Plucked {
         let known = self.order[..self.count].iter().position(|i| { let v = &self.voices[*i as usize]; v.midi == midi && !v.leaves });
         let slot = match known { Some(at) => self.order[at], None => { self.make_room(); let free = (0..MOST as u8).find(|i| !self.order[..self.count].contains(i)).unwrap_or(0);
             let string = &mut self.voices[free as usize].string; string.refit(spec); string.prepare(self.rate); string.note(midi, 0.0); self.order[self.count] = free; self.count += 1; free } };
-        let v = &mut self.voices[slot as usize]; let impedance = v.string.impedance();
+        let v = &mut self.voices[slot as usize]; if known.is_some() { v.string.set_pitch(midi); } let impedance = v.string.impedance();
         let soft = p.let_go_ms[0] + (p.let_go_ms[1] - p.let_go_ms[0]) * vel;
         self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let place = 1.0 + 0.08 * (self.seed >> 16) as f32 / 65536.0;

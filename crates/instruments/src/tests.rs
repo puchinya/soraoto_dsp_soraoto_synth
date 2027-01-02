@@ -234,6 +234,66 @@ fn a_note_is_whole_after_a_stolen_seat() {
     }
 }
 
+/// Neither on the same key, nor after a slur.
+#[test]
+fn a_bend_stays_with_its_note() {
+    each(&all(), |&(f, m)| for slur in [false, true] {
+        if f == ChromaticPercussion { return; }
+        let k = key(f, m);
+        let end = |bent: bool| {
+            let mut p = player(f, m, RATE);
+            let mut off = settings(f, m); if let Some(v) = off.get_mut(if f == Singer { 2 } else { 1 }) { if f != PipeOrgan { *v = 0.0; } } p.set(&off, false);
+            p.note_on(1, k, 0.7, 0);
+            if bent { p.express(1, 1, 2.0); }
+            run(&mut p, 24_000, 128);
+            if !slur { p.note_off(1); run(&mut p, 2_400, 128); }
+            p.note_on(2, k, 0.7, if slur { crate::player::LEGATO } else { 0 });
+            p.note_off(1);
+            run(&mut p, 24_000, 128);
+            run(&mut p, 12_000, 128)[..12_000].to_vec()
+        };
+        // How much of the pitch asked for is there, and of that a whole tone higher.
+        let part = |x: &[f32], semi: f32| {
+            (1..=6).map(|h| { let turn = std::f64::consts::TAU * h as f64 * 440.0 * ((k as f64 + semi as f64 - 69.0) / 12.0).exp2() / RATE as f64;
+                let (a, b) = x.iter().enumerate().fold((0.0, 0.0), |(a, b), (i, x)| { let w = 0.5 - 0.5 * (i as f64 / 12_000.0 * std::f64::consts::TAU).cos(); (a + w * *x as f64 * (turn * i as f64).cos(), b + w * *x as f64 * (turn * i as f64).sin()) }); a * a + b * b }).sum::<f64>()
+        };
+        let x = end(true);
+        assert!(part(&x, 0.0) > 4.0 * part(&x, 2.0), "{f:?} {m} slur {slur}: {} {}", part(&x, 0.0), part(&x, 2.0));
+    });
+}
+
+/// Every key with any bend that may come.
+#[test]
+fn no_bend_makes_the_sound_run_away() {
+    let cases: Vec<_> = all().into_iter().flat_map(|(f, m)| [12.0, 40.0, 64.0, 76.0, 88.0, 94.0, 100.0, 112.0].map(move |k| (f, m, k))).collect();
+    each(&cases, |&(f, m, k)| for bend in [-48.0, -24.0, -7.0, 7.0, 12.0, 24.0, 36.0, 48.0] {
+        let mut p = player(f, m, RATE);
+        p.note_on(1, k, 0.9, 0);
+        run(&mut p, 2_400, 128);
+        p.express(1, 1, bend);
+        let on = peak(&run(&mut p, 24_000, 128));
+        assert!(on < 20.0, "{f:?} {m} key {k} bend {bend}: {on}");
+    });
+}
+
+/// Notes, slurs, bends and swells in any order and as wild as they may come.
+#[test]
+fn nothing_played_makes_the_sound_run_away() {
+    let cases: Vec<_> = all().into_iter().flat_map(|(f, m)| (0..4).map(move |seed| (f, m, seed))).collect();
+    each(&cases, |&(f, m, seed)| {
+        let mut r = plucked_string_core::math::Rng::new(1000 + seed);
+        let mut any = |low: f32, high: f32| low + (high - low) * (0.5 + 0.5 * r.next_bipolar());
+        let (mut p, mut id) = (player(f, m, RATE), 0u64);
+        for step in 0..400 {
+            if any(0.0, 1.0) < 0.3 { id += 1; p.note_on(id, any(24.0, 112.0).floor(), any(0.0, 1.0), if any(0.0, 1.0) < 0.3 { crate::player::LEGATO } else { 0 }); }
+            if any(0.0, 1.0) < 0.2 { p.note_off(id.saturating_sub(any(0.0, 3.0) as u64)); }
+            for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { p.express(id.saturating_sub(any(0.0, 3.0) as u64), what, any(low, high)); } }
+            let on = peak(&run(&mut p, 240, 128));
+            assert!(on < 40.0, "{f:?} {m} seed {seed} step {step}: {on}");
+        }
+    });
+}
+
 /// As many as the specification says: one more, and the first is gone.
 #[test]
 fn plucked_strings_hold_as_many_notes_as_they_should() {
@@ -310,7 +370,7 @@ fn four_winds_are_as_one() {
         for block in 0..1500 {
             for all in [&mut alone, &mut side] { for (i, w) in all.iter_mut().enumerate() {
                 let n = |step: i32| learnt(w.kind(), (key + i as i32 + step) as f64, rate).unwrap();
-                match block { 2 => w.note(&n(0), 0.3 + 0.1 * i as f64, false), 400 => w.note(&n(2), 0.8, true), 600 => w.note(&n(-3), 0.9, i % 2 == 0), 700..=800 => { w.lead(0.4 + 0.005 * (block - 700) as f64, 1.0 + 1e-4 * (block - 700) as f64, 32); } 1000 => w.off(), _ => {} }
+                match block { 2 => w.note(&n(0), 0.3 + 0.1 * i as f64, false), 400 => w.note(&n(2), 0.8, true), 600 => w.note(&n(-3), 0.9, i % 2 == 0), 700..=800 => { w.lead(0.4 + 0.005 * (block - 700) as f64, 1.0 + 1e-4 * (block - 700) as f64, 32); } 850 => w.note(&n(if i % 2 == 0 { 14 } else { -9 }), 0.7, true), 851..=990 => { w.lead(0.7, 1.0 + 0.03 * (0.1 * block as f64 + i as f64).sin(), 32); } 1000 => w.off(), _ => {} }
             } }
             let n = [32, 9, 32, 20, 5][block % 5];
             four::play(&mut side, &who, n, &mut out);

@@ -81,7 +81,10 @@ impl Air {
     /// four modes at a time, and the filters move once in four samples.
     pub fn bend(&mut self, ratio: f32, samples: u32) {
         let v = F32x4::splat; let (one, by, part) = (v(1.0), v(ratio), v(4.0 / samples as f32));
-        for l in 0..self.used.max(self.soon).min(LANES) {
+        let n = self.used.max(self.soon).min(LANES);
+        // Beside a larger tube these lanes are computed too, and must not go on with an earlier change.
+        for step in &mut self.step { step[n..].fill([0.0; 4]); }
+        for l in 0..n {
             let [angle, x, peak] = [0, 1, 2].map(|i| F32x4::load(&self.base[i][l]));
             let (angle, x) = (angle * by, x * by);
             let under = one + x; let (r, gone) = ((one - x) / under, v(2.0) * x / under);
