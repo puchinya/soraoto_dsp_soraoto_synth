@@ -15,6 +15,8 @@ const REEDS: u32 = 24;
 const SOFT: u64 = 144;
 /// Notes of a reed that are held for three seconds. Each is judged four times on its way, which finds more than many notes judged at their end.
 const HELD: u64 = 48;
+/// Notes of a reed that begin bent: twelve breaths for each of three strengths and four bends.
+const BENT: u64 = 144;
 /// The highest key that a reed is made for.
 fn top(kind: Kind) -> i32 { match kind { Clarinet => 89, AltoSax => 80, TenorSax => 75, Oboe => 88, _ => 72 } }
 
@@ -169,6 +171,14 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             let x: Vec<f32> = (0..(0.7 * rate) as usize).map(|_| w.next()).collect(); let x = &x[(0.3 * rate) as usize..];
             // Judged moment by moment, as the sound checks do: it must not reach its pitch late either.
             if rms(x) < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 || pitch_check::judge(x, rate, midi as f64).fault.is_some() { wrong += 200.0; }
+        } }
+        // A note may begin bent, as in a scoop. From an octave below only the way back counts: how it speaks there stands in the evaluation.
+        if plan(kind).way == Way::Reed { for i in 0..BENT {
+            if wrong >= best.0 { break; }
+            let (v, by) = ([0.1, 0.3, 0.6][i as usize % 3], [-12.0f64, -5.0, -2.0, 2.0][i as usize / 3 % 4]);
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (500 + i)); w.note(&t, v, false); w.next(); w.lead(v, (by / 12.0).exp2_s(), 64); listen(&mut w, 0.5);
+            let there = pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64 + by); w.lead(v, 1.0, 64); listen(&mut w, 0.3);
+            if by > -12.0 && midi + by as i32 <= top(kind) && there.fault.is_some() || pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
         } }
         // A note that is held must stay what it is. This takes the longest, so it comes last, for those that can do all the rest.
         if plan(kind).way == Way::Reed {
