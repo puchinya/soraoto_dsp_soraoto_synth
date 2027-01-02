@@ -41,13 +41,15 @@ struct Line {
 }
 
 impl Line {
-    /// Third-order Lagrange. A delay of 1 reads what was written in the last sample.
+    /// Third-order Lagrange, or between two samples where the way is shorter than two. A delay of 1 reads what was written in the last sample.
     fn set(&mut self, lane: usize, delay: f64) {
         let delay = delay.clamp(1.0, (LEN - 8) as f64);
         // The middle section where there is room for it.
         let whole = (delay.floor() as usize - 1).max(1);
         let d = (delay - whole as f64) as f32;
         self.at[lane] = whole + 3;
+        // Outside its middle section the curve makes high sound louder, and a wave that runs there and back grows. A straight line never does.
+        if d < 1.0 { self.weights[lane] = [0.0, 0.0, d, 1.0 - d]; return; }
         self.weights[lane] = [
             d * (d - 1.0) * (d - 2.0) / 6.0,
             -d * (d - 1.0) * (d - 3.0) / 2.0,
@@ -216,5 +218,21 @@ impl Strings {
     pub fn turn(&mut self, arriving: V, speed: V) {
         self.from_bridge.write(self.pos, speed - arriving);
         self.pos = self.pos.wrapping_add(1);
+    }
+}
+
+/// Whatever the way is, no sound comes out of it louder than it went in.
+#[cfg(test)]
+#[test]
+fn no_way_makes_a_wave_louder() {
+    let mut line = Line { ring: [[0.0; LEN + GUARD]; 4], at: [3; 4], weights: [[0.0; 4]; 4] };
+    for i in 0..400 {
+        let delay = 1.0 + 0.01 * i as f64;
+        line.set(0, delay);
+        for k in 0..=50 {
+            let w = core::f64::consts::PI * k as f64 / 50.0;
+            let (re, im) = line.weights[0].iter().enumerate().fold((0.0, 0.0), |(re, im), (n, g)| (re + *g as f64 * (w * n as f64).cos_s(), im + *g as f64 * (w * n as f64).sin_s()));
+            assert!((re * re + im * im).sqrt() < 1.000_01, "{delay} samples, {k}/50 of the highest sound: {}", (re * re + im * im).sqrt());
+        }
     }
 }

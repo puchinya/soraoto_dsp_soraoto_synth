@@ -16,5 +16,8 @@ plucked-string-core.workspace = true
 libm = "0.2"
 pitch-check = { path = "../../tools/pitch-check", optional = true }
 
+[dev-dependencies]
+pitch-check = { path = "../../tools/pitch-check" }
+
 [build-dependencies]
 libm = "0.2"

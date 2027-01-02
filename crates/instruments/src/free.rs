@@ -32,12 +32,14 @@ impl Reeds {
         let away = (self.x + V::splat(SET)).abs() - V::splat(SLOT);
         let open = V::splat(0.02) + away + away.abs() * V::splat(0.9);
         let open = (open + open.abs()) * V::splat(0.5);
-        let gap = V::splat(self.breath) - self.p;
-        let root = V::new(gap.abs().to_array().map(|g| g.sqrt()));
-        let sign = V::new(gap.to_array().map(|g| g.signum()));
-        let flow = open * root * sign;
         // The small room behind the tongue takes the air up and lets it go. Its lag feeds the swing.
         let room = V::splat(0.9) * self.w;
+        // The flow belongs to the difference that it leaves behind. With that from before it would throw too much air over whenever the two sides are
+        // nearly even, back and forth for ever at a high rate.
+        let (gap, give) = (V::splat(self.breath) - (self.p - room * self.p), room * open * V::splat(1.5));
+        let root = V::new((give * give + gap.abs() * V::splat(4.0)).to_array().map(|g| g.sqrt())) - give;
+        let sign = V::new(gap.to_array().map(|g| g.signum()));
+        let flow = open * root * sign * V::splat(0.5);
         self.p = self.p + room * (flow * V::splat(1.5) - self.p);
         let drive = (V::splat(self.breath) - self.p) * V::splat(0.55);
         // More swing, more loss: the air around the tongue.

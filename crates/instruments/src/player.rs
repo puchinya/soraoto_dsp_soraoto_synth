@@ -49,7 +49,7 @@ const LEVELS: [f32; 41] = [
 ];
 
 /// Numbers of the articulations in the descriptor.
-const STACCATO: u32 = 14;
+pub(crate) const STACCATO: u32 = 14;
 pub(crate) const LEGATO: u32 = 18;
 
 /// The most seats, and the most instruments, pipes or players in them.
@@ -282,6 +282,15 @@ impl Player {
         p
     }
 
+    /// How far a note is bent now. There is an end where the fingerboard ends, or the shortest tube, and below 16 Hz, where
+    /// no pitch is heard. A string that is plucked may be pulled on, but one that grazes its bridge is thrown by more than an octave.
+    fn bend(&self, s: usize) -> f32 {
+        let (seat, plucked) = (&self.seats[s], self.family == PluckedString);
+        let most = if plucked && matches!(PLUCKED[self.model], plucked::Kind::Shamisen | plucked::Kind::Sitar) { 12.0 } else { 48.0 };
+        let top = if plucked { 120.0 } else { self.range().1 };
+        seat.now[0].clamp(-most, most).min(top - seat.pitch).max(12.0 - seat.pitch)
+    }
+
     /// `articulation` is a number of the list in the descriptor, 0 for a plain note.
     pub fn note_on(&mut self, id: u64, pitch: f32, velocity: f32, articulation: u32) {
         if !self.ready || !pitch.is_finite() || velocity.is_nan() { return; }
@@ -347,7 +356,7 @@ impl Player {
                 let mut pitch = pitch + step; while pitch > 120.0 { pitch -= 12.0; }
                 if let Some(t) = learnt(kind, pitch as f64, rate) { let i = s * self.ranks + r; self.winds()[i].note(&t, velocity as f64, slur); }
             },
-            FreeReed => { let set = if self.model == 0 { ACCORDION } else { HARMONICA }; let (bend, top) = (self.seats[s].now[0], self.range().1); let v = &mut self.reeds()[s]; v.bend = bend.min(top - pitch); v.note(pitch, velocity, set) }
+            FreeReed => { let set = if self.model == 0 { ACCORDION } else { HARMONICA }; let bend = self.bend(s); let v = &mut self.reeds()[s]; v.bend = bend; v.note(pitch, velocity, set) }
             PluckedString => self.strings().note(id, pitch, velocity),
             ChromaticPercussion => self.bars()[s].note(pitch, velocity),
             Singer => { let vowel = self.settings[1]; self.singers()[s].note(pitch, velocity, vowel, slur) }
@@ -410,13 +419,13 @@ impl Player {
         let waits = self.family == PluckedString && self.strings().waits();
         // Tubes and throats are costly to change, and glide from one change to the next by themselves.
         let heavy = matches!(self.family, Woodwind | OrchestralBrass | PipeOrgan | Singer);
-        // There the fingerboard ends, or the shortest tube, also for a bend. A string that is plucked may be pulled on.
-        let top = self.range().1.max(if self.family == PluckedString { 120.0 } else { 0.0 });
+        let blown = heavy || self.family == FreeReed;
         for s in 0..self.count {
             let seat = &mut self.seats[s];
             if !seat.sounds { continue; }
-            // Below -120 dB nobody hears it.
-            seat.quiet = if if shared { most } else { seat.most } > 1e-6 || waits || seat.began == 0 { 0 } else { seat.quiet.saturating_add(CONTROL as u32) };
+            // Below -120 dB nobody hears it, nor below -100 dB long after a breath or a bellows has stopped.
+            let least = if blown && !seat.held && seat.ended > long * 20 { 1e-5 } else { 1e-6 };
+            seat.quiet = if if shared { most } else { seat.most } > least || waits || seat.began == 0 { 0 } else { seat.quiet.saturating_add(CONTROL as u32) };
             seat.most = 0.0;
             if seat.quiet > long && (dies || !seat.held) { seat.sounds = false; seat.held &= seat.down; continue; }
             if seat.next.is_some() { if seat.fade <= 0.0 { self.take_over(s); } continue; }
@@ -424,7 +433,7 @@ impl Player {
             for i in 0..2 { let d = seat.want[i] - seat.now[i]; seat.now[i] = if d.abs() < 1e-3 { seat.want[i] } else { seat.now[i] + 0.15 * d }; }
             seat.due |= was[..2] != seat.now[..2];
             if !seat.due && self.family != Singer || heavy && self.clock % HEAVY != 0 && seat.began >= HEAVY as u32 { continue; }
-            let bend = seat.now[0].min(top - seat.pitch);
+            let bend = self.bend(s); let seat = &mut self.seats[s];
             let (pitch, loud, id) = (seat.pitch + bend, seat.velocity + (1.0 - seat.velocity) * seat.now[1], seat.id);
             seat.due = false;
             match self.family {

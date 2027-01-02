@@ -8,6 +8,8 @@ import sys
 import check_sounds
 
 REAL = check_sounds.run
+# What a broken tool says must not be kept as what was found.
+check_sounds.keep = lambda *_: None
 
 
 def ends_with(change):
@@ -16,7 +18,7 @@ def ends_with(change):
     def run(command, *rest, **env):
         return change(str(command[0]), *REAL(command, *rest, **env))
 
-    check_sounds.run, sys.argv = run, ["check_sounds.py", "celesta", "harp_glass"]
+    check_sounds.run, sys.argv = run, ["check_sounds.py", "--again", "celesta", "harp_glass"]
     with contextlib.redirect_stdout(io.StringIO()):
         try:
             check_sounds.main()

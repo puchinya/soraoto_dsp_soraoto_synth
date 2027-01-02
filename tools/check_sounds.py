@@ -4,7 +4,11 @@
 The limits stand in the tools that measure: `tools/pitch-check/src/lib.rs` (pitch), `examples/check.rs` (the whole range of an instrument),
 `tools/noise-audit/src/lib.rs` (noise). Nobody judges a number here. What is over a limit and still no fault stands with its reason and its own
 limit in `experiments/instrument-models/exceptions.json`; everything else over a limit fails. An exception that is not needed any more
-fails too. Ends with 1 if anything failed or could not run. What it cannot decide is how a sound pleases: that is for the owner's ears."""
+fails too. Ends with 1 if anything failed or could not run. What it cannot decide is how a sound pleases: that is for the owner's ears.
+
+What was found is kept for exactly these sources, for every checkout of this repository on this computer: a sound that was checked already is
+not checked again until a source changes. `--again` checks it all the same."""
+import hashlib
 import json
 import os
 import re
@@ -40,6 +44,29 @@ def sounds():
     return re.findall(r'\("([a-z_]+)", "', text[text.index("pub const ALL") :].split("];")[0])
 
 
+def sources(also=(), but=(".md", "/src/tests.rs", ".test.ts")):
+    """The sum of all that decides what the checks find: the code, the data, the tools, the compiler. Texts and unit tests do not."""
+    listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard", "crates", "tools", "metadata", "experiments/instrument-models", "Cargo.toml", "Cargo.lock", *also], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+    total = hashlib.sha256(subprocess.run(["rustc", "-vV"], capture_output=True, check=True).stdout)
+    total.update(subprocess.run(["node", "--version"], capture_output=True, check=True).stdout)
+    for name in sorted(n for n in set(listed) if n and not n.endswith(but) and (ROOT / n).is_file()):
+        total.update(f"{name}\0".encode() + hashlib.sha256((ROOT / name).read_bytes()).digest())
+    return total.hexdigest()
+
+
+def store():
+    """Shared by the checkouts of this repository, and not taken away by `cargo clean`."""
+    shared = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    return Path(shared).parent / "samples_out/checked"
+
+
+def keep(path, what):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(f".{os.getpid()}")
+    part.write_text(json.dumps(what, ensure_ascii=False), "utf-8")
+    part.replace(path)
+
+
 def noise(name):
     """[(what, its numbers, the line that says why)]"""
     _, text = run([ROOT / "target/release/noise-audit", FILES / f"{name}_new.wav"])
@@ -53,7 +80,32 @@ def noise(name):
 
 
 def main():
-    want = sys.argv[1:] or sounds()
+    again = "--again" in sys.argv
+    asked = [a for a in sys.argv[1:] if a != "--again"] or sounds()
+    key = sources()
+    place = store() / key[:16]
+    known = {p.stem: json.loads(p.read_text("utf-8")) for p in place.glob("*.json")} if not again else {}
+    general, together = known.get("tools", {}).get("general", {}), []
+    want = [n for n in asked if n not in known] or ([] if general else asked[:1])
+    found = {n: known[n]["found"] for n in asked if n in known}
+    if want:
+        fresh, more, together = check(want)
+        # Sources that changed meanwhile would make this the answer to another question.
+        if sources() != key:
+            sys.exit("BLOCKED: a source changed while the checks ran. Run them again.")
+        general = {**general, **more}
+        found.update(fresh)
+        if not any(code for code, _ in more.values()):
+            keep(place / "tools.json", {"general": general})
+            for name in want:
+                if not any("NOT RUN" in str(f) for f in fresh[name]) or name in together:
+                    keep(place / f"{name}.json", {"found": fresh[name], "together": name in together})
+    together = sorted({*together, *(n for n in asked if known.get(n, {}).get("together"))})
+    print(f"Sources {key[:16]}: {len(want)} checked now, {len([n for n in asked if n not in want])} known from before with the same sources")
+    report(asked, found, general, together)
+
+
+def check(want):
     cores = max(2, (os.cpu_count() or 4) - 2)
     must(["cargo", "build", "--profile", "quick", "--bins", "--example", "audition", "--example", "check"])
     must(["cargo", "build", "--release", "-p", "pitch-check", "-p", "noise-audit"], ROOT)
@@ -113,7 +165,10 @@ def main():
         general["SIMD in the module, and none that differs between processors"] = ("f32x4.mul" not in text or "relaxed" in text, "")
     else:
         general["SIMD in the module"] = (1, "NOT RUN: wasm-objdump (wabt) is missing")
+    return found, general, together
 
+
+def report(want, found, general, together):
     allowed = [e for e in json.loads((LAB / "exceptions.json").read_text("utf-8")) if e["sound"] in want]
     used, failed = set(), 0
     for name in want:

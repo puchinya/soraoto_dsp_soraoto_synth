@@ -85,6 +85,10 @@ impl Wind {
         if !self.on { return true; }
         if self.next_note.is_some() || self.air.moves() { return false; }
         let was = self.ratio; self.bend = bend; self.blow(velocity);
+        // The tube gets no longer than f32 can follow. Near 3 Hz the force that brings its lowest mode back in a sample is less than the last digit
+        // of the pressure, which then stays where it is and keeps the lips swinging after the breath has stopped.
+        let low = self.rate / 20_000.0 / self.now.modes[0].hz;
+        if self.ratio < low { self.ratio = low.min(self.ratio / bend); }
         if self.ratio != was { self.air.bend(self.ratio as f32, samples << self.over as u32); }
         true
     }

@@ -276,21 +276,111 @@ fn no_bend_makes_the_sound_run_away() {
     });
 }
 
-/// Notes, slurs, bends and swells in any order and as wild as they may come.
+fn both(a: &mut Player, b: &mut Option<Box<Player>>, mut what: impl FnMut(&mut Player)) { what(a); if let Some(b) = b { what(b); } }
+
+/// Notes, chords, slurs, short strokes, bends, swells, the pedal and the settings in any order and as wild as they may come, at every kind of
+/// rate. Nothing runs away, and when all is let go nothing stays.
 #[test]
-fn nothing_played_makes_the_sound_run_away() {
-    let cases: Vec<_> = all().into_iter().flat_map(|(f, m)| (0..4).map(move |seed| (f, m, seed))).collect();
-    each(&cases, |&(f, m, seed)| {
-        let mut r = plucked_string_core::math::Rng::new(1000 + seed);
+fn nothing_played_runs_away_or_stays() {
+    const RATES: [f32; 10] = [48_000.0, 44_100.0, 96_000.0, 16_000.0, 32_000.0, 72_000.0, 88_200.0, 192_000.0, 65_000.0, 79_000.0];
+    let cases: Vec<_> = all().into_iter().enumerate().flat_map(|(i, (f, m))| (0..4).map(move |seed| (f, m, seed, RATES[(i + 3 * seed) % 10]))).collect();
+    each(&cases, |&(f, m, seed, rate)| {
+        let mut r = plucked_string_core::math::Rng::new(1000 + seed as u64);
         let mut any = |low: f32, high: f32| low + (high - low) * (0.5 + 0.5 * r.next_bipolar());
-        let (mut p, mut id) = (player(f, m, RATE), 0u64);
-        for step in 0..400 {
-            if any(0.0, 1.0) < 0.3 { id += 1; p.note_on(id, any(24.0, 112.0).floor(), any(0.0, 1.0), if any(0.0, 1.0) < 0.3 { crate::player::LEGATO } else { 0 }); }
-            if any(0.0, 1.0) < 0.2 { p.note_off(id.saturating_sub(any(0.0, 3.0) as u64)); }
-            for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { p.express(id.saturating_sub(any(0.0, 3.0) as u64), what, any(low, high)); } }
-            let on = peak(&run(&mut p, 240, 128));
-            assert!(on < 40.0, "{f:?} {m} seed {seed} step {step}: {on}");
+        let (mut p, mut id, mut now, mut pedal) = (player(f, m, rate), 0u64, settings(f, m), false);
+        // Another that hears the same and is asked for other blocks. Once for each instrument is enough.
+        let mut other = (seed == 0).then(|| player(f, m, rate));
+        for step in 0..240 {
+            if any(0.0, 1.0) < 0.3 {
+                let (low, how) = (any(24.0, 100.0).floor(), match any(0.0, 10.0) as u32 { 0..=2 => crate::player::LEGATO, 3 => crate::player::STACCATO, _ => 0 });
+                for voice in 0..if any(0.0, 1.0) < 0.3 { 4 } else { 1 } { id += 1; let v = any(0.0, 1.0); both(&mut p, &mut other, |p| p.note_on(id, low + 4.0 * voice as f32, v, how)); }
+            }
+            if any(0.0, 1.0) < 0.2 { let i = id.saturating_sub(any(0.0, 6.0) as u64); both(&mut p, &mut other, |p| p.note_off(i)); }
+            if any(0.0, 1.0) < 0.1 { pedal = !pedal; both(&mut p, &mut other, |p| p.set(&now, pedal)); }
+            // The first setting of all but the organ is the instrument.
+            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = any(0.0, 2.0); } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
+            for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { let (i, x) = (id.saturating_sub(any(0.0, 6.0) as u64), any(low, high)); both(&mut p, &mut other, |p| p.express(i, what, x)); } }
+            let n = (0.005 * rate) as usize;
+            let x = run(&mut p, n, 128);
+            if let Some(other) = &mut other { assert!(x == run(other, n, [7, 33, 100, 512][step % 4]), "{f:?} {m} at {rate}, step {step}: other blocks, another sound"); }
+            let on = peak(&x);
+            assert!(on < 40.0, "{f:?} {m} seed {seed} at {rate}, step {step}: {on}");
         }
+        for i in 0..=id { p.note_off(i); }
+        p.set(&now, false);
+        // A low bar that nobody damps rings on by itself, but hardly to be heard.
+        let seconds = (0..30).find(|_| { let on = peak(&run(&mut p, rate as usize, 512)); p.silent() || f == ChromaticPercussion && on < 1e-2 });
+        assert!(seconds.is_some(), "{f:?} {m} seed {seed} at {rate} still sounds after 30 s");
+    });
+}
+
+/// The pitch of every instrument at every kind of rate, by the limits of the sound checks. Sections and organs are many pitches at once; their
+/// players are judged one by one in the sound checks.
+#[test]
+fn every_instrument_is_in_tune_at_every_rate() {
+    let cases: Vec<_> = all().into_iter().filter(|(f, m)| !matches!((f, m), (StringSection | PipeOrgan | FreeReed, _) | (OrchestralBrass, 4) | (Singer, 1) | (PluckedString, 6)))
+        .flat_map(|(f, m)| [32_000.0f32, 44_100.0, 50_000.0, 65_000.0, 72_000.0, 79_000.0, 96_000.0, 144_000.0, 176_400.0, 192_000.0].map(|r| (f, m, r))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(f, m, r)| {
+        let mut p = player(f, m, r);
+        let mut still = settings(f, m); if f != ChromaticPercussion && f != PluckedString { still[if f == Singer { 2 } else { 1 }] = 0.0; p.set(&still, false); }
+        let k = key(f, m);
+        p.note_on(1, k, 0.7, 0);
+        let (n, x) = (r as usize, run(&mut p, r as usize, 512));
+        let v = if matches!(f, PluckedString | ChromaticPercussion) { pitch_check::judge_struck(&x[..n], r as f64, k as f64) } else { pitch_check::judge(&x[n * 2 / 5..n], r as f64, k as f64) };
+        if v.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} at {r}: {:+.1} cents, {:?}", v.cents, v.fault)); }
+    });
+    let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Back through four keys that were pressed one on top of the other.
+#[test]
+fn slurs_go_back_through_many_keys() {
+    each(&[SoloStrings, Woodwind, OrchestralBrass, Singer], |&f| {
+        let (k, steps) = (key(f, 0), [0.0, 4.0, 7.0, 2.0]);
+        let mut p = player(f, 0, RATE);
+        let mut still = settings(f, 0); still[if f == Singer { 2 } else { 1 }] = 0.0; p.set(&still, false);
+        let pitch = |p: &mut Player, to: f32| { run(p, 9_600, 128); let x = run(p, 14_400, 128); pitch_check::judge(&x[..14_400], RATE as f64, (k + to) as f64) };
+        for (i, s) in steps.iter().enumerate() { p.note_on(i as u64, k + s, 0.7, 0); let v = pitch(&mut p, *s); assert!(v.fault.is_none(), "{f:?} up to {s}: {:+.0} {:?}", v.cents, v.fault); }
+        // The third is let go while it is covered, and must not come back.
+        p.note_off(2);
+        for (gone, back) in [(3, 1), (1, 0)] { p.note_off(gone); let v = pitch(&mut p, steps[back]); assert!(v.fault.is_none(), "{f:?} back to {}: {:+.0} {:?}", steps[back], v.cents, v.fault); }
+        p.note_off(0);
+        run(&mut p, 96_000, 512);
+        assert!(p.silent(), "{f:?}");
+    });
+}
+
+/// A reed whose bellows stand still comes to rest at every rate.
+#[test]
+fn reeds_come_to_rest_at_every_rate() {
+    let cases: Vec<_> = [0, 1].into_iter().flat_map(|m| [44_100.0f32, 48_000.0, 65_000.0, 88_200.0, 96_000.0, 192_000.0].map(|r| (m, r))).collect();
+    each(&cases, |&(m, rate)| for k in (36..=96).step_by(5) {
+        let mut p = player(FreeReed, m, rate);
+        p.note_on(1, k as f32, 0.9, 0);
+        run(&mut p, (0.3 * rate) as usize, 512);
+        p.note_off(1);
+        run(&mut p, (2.0 * rate) as usize, 512);
+        assert!(p.silent(), "{m} key {k} at {rate}");
+    });
+}
+
+/// A bend that never rests makes no sharper edges than the note has without it.
+#[test]
+fn a_bend_does_not_click() {
+    each(&all(), |&(f, m)| {
+        if f == ChromaticPercussion { return; }
+        let sharp = |bent: bool| {
+            let mut p = player(f, m, RATE);
+            p.note_on(1, key(f, m), 0.7, 0);
+            run(&mut p, 14_400, 128);
+            let mut x = vec![];
+            for i in 0..100 { if bent { p.express(1, 1, (i as f32 * 0.35).sin()); } x.extend(run(&mut p, 240, 128)[..240].to_vec()); }
+            x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 * x[3] + 6.0 * x[2] - 4.0 * x[1] + x[0]).abs()))
+        };
+        let (bent, still) = (sharp(true), sharp(false));
+        assert!(bent < 5.0 * still, "{f:?} {m}: {bent} {still}");
     });
 }
 
@@ -380,5 +470,25 @@ fn four_winds_are_as_one() {
             } }
         }
         assert!(loudest > 0.01);
+    });
+    // The same for notes, slurs, ends and bends in any order. The uppermost modes of a high note are beyond what the rate can hold, and a bend
+    // downwards as soon as the tube has its new length must not bring them back in one way and not in the other.
+    let mut cases = cases;
+    cases.push((48_000.0, [Kind::Recorder, Kind::Shakuhachi, Kind::Flute], 76)); cases.push((65_000.0, [Kind::StoppedPipe, Kind::Shakuhachi, Kind::Recorder], 76));
+    each(&cases, |&(rate, kinds, key)| for seed in 0..6 {
+        let make = || -> Vec<Wind> { (0..8).map(|i| { let mut w = crate::zeroed::<Wind>(); w.init(kinds[i % 3], rate); w.rng = plucked_string_core::math::Rng::new(77 + i as u64); *w }).collect() };
+        let (mut alone, mut side, mut r) = (make(), make(), plucked_string_core::math::Rng::new(seed));
+        let mut any = |n: u32| r.next_u32() % n;
+        let (who, mut out): (Vec<u8>, _) = ((0..8).collect(), vec![[0.0f32; 32]; 8]);
+        for block in 0..1200 {
+            for i in 0..8 {
+                let (what, note, loud, slur) = (any(24), learnt(kinds[i % 3], if any(2) == 0 { key - 12 + any(25) as i32 } else { 100 + any(20) as i32 } as f64, rate).unwrap(), 0.2 + 0.1 * any(9) as f64, any(2) == 0);
+                let by = 0.5 + 0.05 * any(13) as f64;
+                for w in [&mut alone[i], &mut side[i]] { match what { 0 => w.note(&note, loud, slur), 1 => w.off(), 2..=8 => { w.lead(loud, by, 32); } _ => {} } }
+            }
+            let n = 1 + any(32) as usize;
+            four::play(&mut side, &who, n, &mut out);
+            for (i, w) in alone.iter_mut().enumerate() { for (k, y) in out[i][..n].iter().enumerate() { let x = w.next(); assert_eq!(x.to_bits(), y.to_bits(), "{:?} {rate} seed {seed} block {block} sample {k}: {x} {y}", kinds[i % 3]); } }
+        }
     });
 }
