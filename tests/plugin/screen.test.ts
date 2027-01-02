@@ -29,10 +29,10 @@ function shownWith(model: string): Set<string> {
 }
 
 const WAVES = /^(?:osc_|sub_|noise_|unison_|fm_|ring_|pulse_|hard_|sync_|phase_|stereo_spread|timbre_to_position|lfo2_position|voice_timbre_spread)/;
-const PLAYERS = "unison_voices|unison_detune|stereo_spread", STRUM = "guitar_strum_|guitar_chord_", FILTER = "filter_(?:mode|cutoff|resonance)$", PEDALS = /^(?:sustain|sostenuto)_pedal$/, SUSTAIN = "sustain_pedal$";
+const STRUM = "guitar_strum_|guitar_chord_", FILTER = "filter_(?:mode|cutoff|resonance)$", PEDALS = /^(?:sustain|sostenuto)_pedal$/, SUSTAIN = "sustain_pedal$";
 /** The settings that belong to a model alone, and those that it takes from the others. */
 const own: Record<string, [string | RegExp, string?]> = {
-  wavetable: [WAVES], pluck: ["pluck_"], tine: ["tine_"], bowed: ["bow_", PLAYERS], flute: ["flute_", PLAYERS], reed: ["reed_", PLAYERS], brass: ["brass_", PLAYERS], vocal: ["vocal_", PLAYERS],
+  wavetable: [WAVES],
   concert_grand: ["piano_", PEDALS.source], acoustic_guitar: ["guitar_"], electric_guitar: ["electric_guitar_", `${STRUM}|${FILTER}`], electric_bass: ["electric_bass_", FILTER], acoustic_bass: ["acoustic_bass_"],
   upright_bass: ["upright_bass_"], ukulele: ["ukulele_", STRUM], mandolin: ["mandolin_", STRUM], twelve_string: ["twelve_string_", STRUM], banjo: ["banjo_", STRUM],
   solo_strings: ["solo_strings_"], string_section: ["string_section_", SUSTAIN], woodwind: ["woodwind_"], orchestral_brass: ["orchestral_brass_"], pipe_organ: ["pipe_organ_", SUSTAIN], free_reed: ["free_reed_", SUSTAIN],
@@ -42,8 +42,8 @@ const is = (what: string | RegExp | undefined, path: string) => what !== undefin
 const ALWAYS = ["engine_model", "master_gain", "chorus_mix", "chorus_rate", "chorus_depth", "chorus_feedback", "saturation", "output_width"];
 const all: string[] = entry.parameters.filter((p: any) => !p.hidden && !p.readOnly).map((p: any) => p.path), models: string[] = entry.parameters.find((p: any) => p.path === "engine_model").values;
 check("models", models.filter((m) => !own[m]));
-for (const [i, model] of models.entries()) {
-  const voices = i < models.indexOf("concert_grand"), [mine, more] = own[model];
+for (const model of models) {
+  const voices = model === "wavetable", [mine, more] = own[model];
   const wanted = all.filter((p) => ALWAYS.includes(p) || is(mine, p) || is(more, p) || (voices && !Object.entries(own).some(([m, [r]]) => m !== model && is(r, p))));
   const shown = shownWith(model);
   check(`${model}: ${shown.size} settings`, [...wanted.filter((p) => !shown.has(p)).map((p) => `no ${p}`), ...[...shown].filter((p) => !wanted.includes(p)).map((p) => `${p} is not for it`)]);

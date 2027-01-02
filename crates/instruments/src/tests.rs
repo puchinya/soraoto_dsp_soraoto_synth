@@ -5,7 +5,7 @@ const RATE: f32 = 48_000.0;
 /// The settings as they come, with the instrument in the first one.
 fn settings(f: Family, model: usize) -> Vec<f32> {
     let m = model as f32;
-    match f { PipeOrgan => vec![1.0, 0.6, 0.3, 0.9], PluckedString => vec![m], ChromaticPercussion => vec![m, 5.2], Singer => vec![m, 0.0, 1.0], _ => vec![m, 1.0] }
+    match f { PipeOrgan => vec![1.0, 0.6, 0.3, 0.9], PluckedString => vec![m], ChromaticPercussion => vec![m, 5.2, 1.0], Woodwind => vec![m, 1.0, 1.0], Singer => vec![m, 0.0, 1.0], _ => vec![m, 1.0] }
 }
 fn player(f: Family, model: usize, rate: f32) -> Box<Player> {
     // SAFETY: the player lives in zeroed memory.
@@ -298,7 +298,7 @@ fn nothing_played_runs_away_or_stays() {
             if any(0.0, 1.0) < 0.2 { let i = id.saturating_sub(any(0.0, 6.0) as u64); both(&mut p, &mut other, |p| p.note_off(i)); }
             if any(0.0, 1.0) < 0.1 { pedal = !pedal; both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             // The first setting of all but the organ is the instrument.
-            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = if any(0.0, 1.0) < 0.3 { 0.0 } else { any(0.0, if f == Singer { 4.0 } else { 2.0 }) }; } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
+            if any(0.0, 1.0) < 0.1 { for s in &mut now[if f == PipeOrgan { 0 } else { 1 }..] { *s = if any(0.0, 1.0) < 0.3 { 0.0 } else { any(0.0, match f { Singer => 4.0, Woodwind => 10.0, ChromaticPercussion => 16.0, _ => 2.0 }) }; } both(&mut p, &mut other, |p| p.set(&now, pedal)); }
             for (what, low, high) in [(1, -48.0, 48.0), (2, 0.0, 1.0), (4, 0.0, 1.0)] { if any(0.0, 1.0) < 0.3 { let (i, x) = (id.saturating_sub(any(0.0, 6.0) as u64), any(low, high)); both(&mut p, &mut other, |p| p.express(i, what, x)); } }
             let n = (0.005 * rate) as usize;
             let x = run(&mut p, n, 128);
@@ -331,6 +331,183 @@ fn every_instrument_is_in_tune_at_every_rate() {
         if v.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} at {r}: {:+.1} cents, {:?}", v.cents, v.fault)); }
     });
     let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// More breath beside the tone is only more air: the lowest notes, blown softly, keep their pitch.
+#[test]
+fn more_breath_does_not_bend_a_note() {
+    // Both ends of the range: noise inside the tube throws the lowest notes into another register and blurs the highest ones.
+    let cases: Vec<_> = WOODWINDS.into_iter().enumerate().flat_map(|(m, (low, high))| [low, low + 1, low + 12, high - 1, high].map(move |k| (m, k as f32))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(m, k)| {
+        let play = |airy| { let mut p = player(Woodwind, m, RATE); p.set(&[m as f32, 0.0, airy], false); p.note_on(1, k, 0.3, 0); let x = run(&mut p, 48_000, 128); pitch_check::judge(&x[19_200..48_000], RATE as f64, k as f64) };
+        let (usual, airy) = (play(1.0), play(8.0));
+        if usual.fault.is_some() || airy.fault.is_some() || (usual.cents - airy.cents).abs() > 5.0 { off.lock().unwrap().push(format!("{m} at {k}: {usual:?} and {airy:?}")); }
+    });
+    let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The keys that the presets recommend for the woodwinds, in the order of the models.
+const WOODWINDS: [(i32, i32); 10] = [(50, 89), (58, 88), (34, 72), (49, 80), (44, 75), (60, 93), (74, 103), (72, 96), (62, 86), (60, 91)];
+const BRASSES: [(i32, i32); 4] = [(54, 82), (40, 72), (41, 77), (28, 58)];
+
+/// Every key of the winds with its range, at both rates and some strengths.
+fn winds(strengths: &[f32]) -> Vec<(Family, usize, (i32, i32), i32, f32, f32)> {
+    let all = WOODWINDS.into_iter().enumerate().map(|(m, r)| (Woodwind, m, r)).chain(BRASSES.into_iter().enumerate().map(|(m, r)| (OrchestralBrass, m, r)));
+    all.flat_map(|(f, m, range)| (range.0..=range.1).flat_map(move |k| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| strengths.iter().map(move |v| (f, m, range, k, r, *v))))).collect()
+}
+fn plain(f: Family, m: usize, rate: f32) -> Box<Player> { let mut p = player(f, m, rate); p.set(&[m as f32, 0.0, 1.0][..settings(f, m).len()], false); p }
+
+/// A note that is held does not turn into another one, not for a moment either.
+#[test]
+fn a_held_note_keeps_its_pitch() {
+    let off = std::sync::Mutex::new(vec![]);
+    each(&winds(&[0.1, 0.3, 0.5, 0.7, 1.0]), |&(f, m, _, k, r, v)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; let x = run(&mut p, 3 * n, 512);
+        for half in 1..6 { let heard = pitch_check::judge(&x[n * half / 2..n * (half + 1) / 2], r as f64, k as f64); if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, from {} s: {heard:?}", half as f32 / 2.0)); } }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// A bend by a semitone or a whole tone arrives where it should, and comes back.
+#[test]
+fn a_bend_arrives_and_comes_back() {
+    let cases: Vec<_> = winds(&[0.1, 0.3, 0.6]).into_iter().flat_map(|c| [-2.0f32, -1.0, 1.0, 2.0].map(move |b| (c, b))).filter(|(c, b)| b.abs() > 1.0 || c.5 == 0.3).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, (low, high), k, r, v), by)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; run(&mut p, n * 3 / 10, 512);
+        let mut glide = |from: f32, to: f32| { for i in 1..=10 { p.express(1, 1, from + (to - from) * i as f32 / 10.0); run(&mut p, n / 100, 512); } run(&mut p, n * 3 / 20, 512); let x = run(&mut p, n * 3 / 10, 512); pitch_check::judge(&x[..n * 3 / 10], r as f64, (k as f32 + to) as f64) };
+        let (there, back) = (glide(0.0, by), glide(by, 0.0));
+        if there.fault.is_some() && (low..=high).contains(&(k + by as i32)) { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, by {by}: {there:?}")); }
+        if back.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, back from {by}: {back:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Beyond the range that it is made for, a wind instrument becomes one of another size. There too a note sounds on at every strength, and a bend
+/// moves it by as much as it should and leaves it as loud as it was.
+#[test]
+fn a_bend_moves_notes_beyond_the_range() {
+    let cases: Vec<_> = winds(&[0.3, 0.6, 1.0]).into_iter().filter(|c| c.4 > 44_100.0 && c.3 == c.2.0).flat_map(|c| (c.2.0 - 12..c.2.0).chain(c.2.1 + 1..=c.2.1 + 5).flat_map(move |k| [-2.0f32, 2.0].map(move |by| (c, k, by)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, _, _, r, v), k, by)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let n = r as usize; run(&mut p, n / 2, 512);
+        let mut hear = |to: f32, wait: usize| { p.express(1, 1, to); run(&mut p, wait, 512); let x = run(&mut p, n / 2, 512); let x = &x[..n / 2]; (pitch_check::judge(x, r as f64, (k as f32 + to) as f64), pitch_check::rms(x)) };
+        let ((was, loud), (is, loud_then)) = (hear(0.0, 0), hear(by, n * 3 / 10));
+        let quieter = 20.0 * libm::log10(loud / loud_then.max(1e-9));
+        if loud < 0.01 || was.periodic < pitch_check::PERIODIC || (is.cents - was.cents).abs() > pitch_check::CENTS || is.periodic < pitch_check::PERIODIC || is.share < pitch_check::SHARE || quieter > 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k}, velocity {v}, by {by}: {was:?}, then {is:?}, {quieter:.1} dB quieter")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// What is known to miss when a note begins bent from far below: the sound, the key, the bend, whether it is the way back, and how many cents it is off at
+/// most. The evaluation tells it in words.
+const FAR: &[(Family, usize, i32, f32, bool, f64)] = &[
+    (OrchestralBrass, 0, 80, -12.0, false, 12.0),
+    (OrchestralBrass, 0, 81, -12.0, false, 15.0),
+    (OrchestralBrass, 0, 82, -12.0, false, 17.0),
+    (OrchestralBrass, 0, 82, -12.0, true, 131.0),
+    (Woodwind, 2, 57, -12.0, false, 1.0),
+    (Woodwind, 5, 93, -12.0, false, 11.0),
+    (Woodwind, 6, 101, -12.0, false, 12.0),
+    (Woodwind, 6, 102, -12.0, false, 15.0),
+    (Woodwind, 6, 103, -12.0, false, 12.0),
+    (Woodwind, 7, 94, -12.0, false, 16.0),
+    (Woodwind, 7, 95, -12.0, false, 19.0),
+    (Woodwind, 7, 96, -12.0, false, 23.0),
+    (Woodwind, 7, 96, -5.0, false, 12.0),
+];
+/// A note that begins bent, as in a scoop, speaks at the pitch of the bend, sounds on, and comes to its own pitch when the bend ends: three times with
+/// another breath at the ends of the range, and twice on every key of the reeds. Nothing but `FAR` may miss, by no more than it says, and what does not
+/// miss any more must leave that list.
+#[test]
+fn a_note_that_begins_bent_speaks() {
+    let end = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.3 <= c.2.0 + 2 || c.3 >= c.2.1 - 2;
+    let reed = |c: &(Family, usize, (i32, i32), i32, f32, f32)| c.0 == Woodwind && c.1 < 5;
+    let cases: Vec<_> = winds(&[0.3, 0.4, 0.5, 1.0]).into_iter().filter(|c| if reed(c) { end(c) || c.5 < 0.9 } else { end(c) && c.5 != 0.4 && c.5 != 0.5 }).flat_map(|c| [-12.0f32, -7.0, -5.0, -2.0, 2.0].into_iter().filter(move |by| c.5 != 0.5 || *by == -7.0).filter(move |by| match *by { -7.0 => reed(&c), -12.0 => end(&c) || c.4 > 44_100.0 && c.5 < 0.35, _ => true }).map(move |by| (c, by))).collect();
+    let (off, known) = (std::sync::Mutex::new(vec![]), std::sync::Mutex::new(vec![false; FAR.len()]));
+    each(&cases, |&(c, by)| {
+        let (f, m, _, k, r, v) = c; let mut p = plain(f, m, r); let n = r as usize;
+        for again in 1..=if end(&c) { 3 } else { 2 } {
+            p.note_on(again, k as f32, v, 0); p.express(again, 1, by); run(&mut p, n * 3 / 4, 512);
+            for (to, back) in [(by, false), (0.0, true)] {
+                let x = run(&mut p, n / 2, 512); let x = &x[..n / 2]; let (heard, loud) = (pitch_check::judge(x, r as f64, (k as f32 + to) as f64), pitch_check::rms(x));
+                if heard.fault.is_some() || loud < 0.01 {
+                    match FAR.iter().position(|a| (a.0, a.1, a.2, a.3, a.4) == (f, m, k, by, back)) {
+                        Some(i) if loud >= 0.01 && heard.periodic >= pitch_check::PERIODIC && heard.cents.abs() <= FAR[i].5 => known.lock().unwrap()[i] = true,
+                        _ => off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, time {again}, {} {by}: {loud:.4} {heard:?}", if back { "back from" } else { "begun at" })),
+                    }
+                }
+                p.express(again, 1, 0.0); run(&mut p, n * 3 / 10, 512);
+            }
+            p.note_off(again); run(&mut p, n / 5, 512);
+        }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    for (a, missed) in FAR.iter().zip(known.into_inner().unwrap()) { if !missed { off.push(format!("does not miss any more: {a:?}")); } }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// A scoop: a note that begins below its pitch and rises to it at once, while it still begins to speak, comes to that pitch and to no other.
+#[test]
+fn a_scoop_arrives() {
+    let cases: Vec<_> = winds(&[0.4, 0.7, 0.9]).into_iter().flat_map(|c| [-5.0f32, -2.0].into_iter().filter(move |by| c.3 as f32 + by >= c.2.0 as f32).flat_map(move |by| [0.05f32, 0.1, 0.3].map(move |rise| (c, by, rise)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&((f, m, _, k, r, v), by, rise)| {
+        let mut p = plain(f, m, r); p.note_on(1, k as f32, v, 0); let steps = (rise * r / 64.0) as usize;
+        for i in 0..=steps { p.express(1, 1, by * (1.0 - i as f32 / steps as f32)); run(&mut p, 64, 64); }
+        let n = r as usize; run(&mut p, n * 4 / 10, 512); let x = run(&mut p, n * 3 / 10, 512); let heard = pitch_check::judge(&x[..n * 3 / 10], r as f64, k as f64);
+        if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, from {by} in {rise} s: {heard:?}")); }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// The ends of `chromatic_percussion_hardness`.
+const HARD: (f32, f32) = (0.6, 16.0);
+/// With a setting at either end, the keys stay as even as the sound checks ask, and none gets lost.
+#[test]
+fn hardness_keeps_the_keys_even() {
+    const RANGES: [(i32, i32); 8] = [(45, 91), (65, 103), (53, 89), (79, 103), (60, 103), (65, 96), (53, 84), (36, 91)];
+    let cases: Vec<_> = (0..8).flat_map(|m| [HARD.0, 1.0, HARD.1].into_iter().flat_map(move |h| [0.3, 0.9].map(|v| (m, h, v)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(m, h, v)| {
+        let levels: Vec<f32> = (RANGES[m].0..=RANGES[m].1).map(|k| { let mut p = player(ChromaticPercussion, m, RATE); p.set(&[m as f32, 0.0, h], false); p.note_on(1, k as f32, v, 0); level(&run(&mut p, 9_600, 512)[..9_600]) }).collect();
+        let step = levels.windows(2).fold(0.0f32, |s, l| s.max((l[1] - l[0]).abs()));
+        let mut sorted = levels.clone(); sorted.sort_by(f32::total_cmp); let usual = sorted[sorted.len() / 2];
+        if sorted[0] < usual - 10.0 { off.lock().unwrap().push(format!("{m} with hardness {h} at {v}: a key at {:.0} dB, usually {usual:.0}", sorted[0])); }
+        if step > 6.0 { off.lock().unwrap().push(format!("{m} with hardness {h} at {v}: a step of {step:.1} dB")); }
+    });
+    let off = off.into_inner().unwrap();
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// Every key of the range speaks at its pitch, from the softest breath to the strongest, and no soft one gets lost. Loud brass is uneven by nature:
+/// high notes have less room to grow. The sound checks look at that.
+#[test]
+fn every_strength_of_breath_speaks() {
+    let cases: Vec<_> = (0..14).flat_map(|i| [44_100.0f32, 48_000.0].into_iter().flat_map(move |r| [0.03, 0.1, 0.2, 0.3, 1.0].map(|v| (i, r, v)))).collect();
+    let off = std::sync::Mutex::new(vec![]);
+    each(&cases, |&(i, r, v)| {
+        let (f, m, (low, high)) = if i < 10 { (Woodwind, i, WOODWINDS[i]) } else { (OrchestralBrass, i - 10, BRASSES[i - 10]) };
+        let levels: Vec<f32> = (low..=high).map(|k| {
+            let mut p = player(f, m, r); p.set(&[m as f32, 0.0, 1.0][..settings(f, m).len()], false); let n = r as usize;
+            // The breath is another one each time, and a reed starts wrong now and then by its chance, above all softly.
+            (0..if v == 0.1 || v == 0.2 { 4 } else { 1 }).map(|again| {
+                p.note_on(again, k as f32, v, 0); let x = run(&mut p, n * 7 / 10, 512); p.note_off(again); run(&mut p, n / 4, 512); let x = &x[n * 2 / 5..n * 7 / 10];
+                let heard = pitch_check::judge(x, r as f64, k as f64); if heard.fault.is_some() { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}, time {again}: {heard:?}")); }
+                level(x)
+            }).fold(f32::MAX, f32::min)
+        }).collect();
+        let mut sorted = levels.clone(); sorted.sort_by(f32::total_cmp); let usual = sorted[sorted.len() / 2];
+        for (k, l) in (low..=high).zip(&levels) { if v < 0.5 && *l < usual - 10.0 { off.lock().unwrap().push(format!("{f:?} {m} key {k} at {r}, velocity {v}: {l:.0} dB, usually {usual:.0}")); } }
+    });
+    let mut off = off.into_inner().unwrap(); off.sort();
     assert!(off.is_empty(), "{off:#?}");
 }
 
@@ -374,7 +551,7 @@ fn edge(x: &[f32]) -> f32 { x.windows(5).fold(0.0f32, |m, x| m.max((x[4] - 4.0 *
 #[test]
 fn a_setting_does_not_click() {
     let cases: Vec<_> = all().into_iter().filter(|(f, _)| *f != PluckedString).flat_map(|(f, m)| {
-        let way: &[(usize, f32)] = match f { PipeOrgan => &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], Singer => &[(1, 1.0), (1, 2.0), (1, 3.0), (1, 4.0), (2, 2.0)], ChromaticPercussion => &[(1, 10.0)], _ => &[(1, 2.0)] };
+        let way: &[(usize, f32)] = match f { PipeOrgan => &[(0, 1.0), (1, 1.0), (2, 1.0), (3, 1.0)], Singer => &[(1, 1.0), (1, 2.0), (1, 3.0), (1, 4.0), (2, 2.0)], ChromaticPercussion => &[(1, 10.0), (2, 16.0)], Woodwind => &[(1, 2.0), (2, 10.0)], _ => &[(1, 2.0)] };
         [44_100.0f32, 48_000.0, 96_000.0].into_iter().flat_map(move |rate| way.iter().flat_map(move |&(i, to)| [(0.0, to), (to, 0.0)].map(move |(a, b)| (f, m, rate, i, a, b))))
     }).collect();
     let wrong = std::sync::Mutex::new(vec![]);
@@ -540,7 +717,7 @@ fn four_winds_are_as_one() {
     let cases: Vec<(f64, [Kind; 3], i32)> = [44_100.0, 96_000.0].into_iter().flat_map(|r| [
         (r, [Kind::Flute, Kind::Piccolo, Kind::Shakuhachi], 76), (r, [Kind::Pipe, Kind::StoppedPipe, Kind::Pipe], 60), (r, [Kind::Trumpet, Kind::Trombone, Kind::Horn], 60), (r, [Kind::Tuba, Kind::Trumpet, Kind::Tuba], 50), (r, [Kind::PanFlute, Kind::Recorder, Kind::Flute], 79)]).collect();
     each(&cases, |&(rate, kinds, key)| {
-        let make = || -> Vec<Wind> { (0..7).map(|i| { let mut w = crate::zeroed::<Wind>(); w.init(kinds[i % 3], rate); w.rng = plucked_string_core::math::Rng::new(77 + i as u64); w.vibrato = [0.0, 0.5][i / 2 % 2]; *w }).collect() };
+        let make = || -> Vec<Wind> { (0..7).map(|i| { let mut w = crate::zeroed::<Wind>(); w.init(kinds[i % 3], rate); w.rng = plucked_string_core::math::Rng::new(77 + i as u64); w.vibrato = [0.0, 0.5][i / 2 % 2]; w.airy = [1.0, 2.3, 7.0][i % 3]; *w }).collect() };
         let (mut alone, mut side) = (make(), make());
         let who: Vec<u8> = vec![5, 0, 1, 2, 3, 6, 4];
         let mut out = vec![[0.0f32; 32]; 7];

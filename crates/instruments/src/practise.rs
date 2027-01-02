@@ -11,6 +11,17 @@ fn new(kind: Kind, rate: f64) -> Box<Wind> { let mut w = crate::zeroed::<Wind>()
 fn shape(kind: Kind, midi: f64) -> ([Mode; MODES], usize) { let (m, at) = tube(kind, midi); (std::array::from_fn(|i| m.get(i).copied().unwrap_or_default()), at) }
 /// Attacks of a reed that are tried for each way to blow, beyond those of every wind instrument.
 const REEDS: u32 = 24;
+/// Soft attacks of a reed. A setting that fails one time in eight got through 24 of them, by chance: there are hundreds of keys.
+const SOFT: u64 = 144;
+/// Notes of a reed that are held for three seconds. Each is judged four times on its way, which finds more than many notes judged at their end.
+const HELD: u64 = 48;
+/// Notes of a reed that begin bent: eight breaths for each of five strengths and four bends.
+const BENT: u64 = 160;
+/// Scoops of a reed: four breaths for each of three strengths, two bends and three times.
+const SCOOP: u64 = 72;
+/// The lowest and the highest key that a reed is made for.
+fn bottom(kind: Kind) -> i32 { match kind { Clarinet => 50, AltoSax => 49, TenorSax => 44, Oboe => 58, _ => 34 } }
+fn top(kind: Kind) -> i32 { match kind { Clarinet => 89, AltoSax => 80, TenorSax => 75, Oboe => 88, _ => 72 } }
 
 /// A wind instrument with the notes that its player has practised.
 pub struct Player { wind: Box<Wind>, rate: f64, pub table: Vec<Learnt> }
@@ -55,6 +66,10 @@ fn practise(kind: Kind, rate: f64, midi: i32) -> Learnt {
     }
     t
 }
+/// The next so many seconds.
+fn listen(w: &mut Wind, seconds: f64) -> Vec<f32> { (0..(seconds * w.rate / if w.rate > 64_000.0 { 2.0 } else { 1.0 }) as usize).map(|_| w.next()).collect() }
+/// Bends a note from so many semitones to others, in a tenth of a second.
+fn glide(w: &mut Wind, velocity: f64, from: f64, to: f64) { for i in 1..=75 { w.lead(velocity, ((from + (to - from) * i as f64 / 75.0) / 12.0).exp2_s(), 64); for _ in 0..64 { w.next(); } } }
 fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
     let (modes, at) = shape(kind, midi as f64);
     let f = 440.0 * ((midi as f64 - 69.0) / 12.0).exp2_s();
@@ -78,17 +93,19 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
     let lips: &[f32] = if plan(kind).way == Way::Lips { &[0.84, 0.80, 0.88, 0.76, 0.92, 0.72, 0.96] } else if plan(kind).way == Way::Jet { &[0.94, 0.90, 0.98, 0.86, 1.02, 0.82] } else { &[1.0, 0.7, 0.5, 0.35, 0.22, 0.12, 0.85, 0.6, 0.42, 0.28, 0.17] };
     let organ = matches!(kind, Pipe | StoppedPipe);
     let mut best = (f64::MAX, first);
-    for (low, high) in [(0.0, 1.0), (0.0, 0.7), (0.25, 1.0), (0.25, 0.7), (0.45, 0.8), (0.5, 1.3), (0.8, 1.6), (0.0, 0.4), (0.3, 0.5), (1.2, 2.0)] { for &lips in lips {
-        let mut t = Learnt { lips, low, high, ..first };
-        for _ in 0..5 {
+    // What the player can already do comes first. If it still meets every demand it stays as it is, and only the other keys take time.
+    let known = crate::table::learnt(kind, midi as f64, rate).filter(|t| t.midi == midi && !FRESH.load(std::sync::atomic::Ordering::Relaxed));
+    let ways = [(0.0, 1.0), (0.0, 0.7), (0.25, 1.0), (0.25, 0.7), (0.45, 0.8), (0.5, 1.3), (0.8, 1.6), (0.0, 0.4), (0.3, 0.5), (1.2, 2.0), (0.6, 0.95)].into_iter().flat_map(|(low, high)| lips.iter().map(move |lips| (Learnt { lips: *lips, low, high, ..first }, false)));
+    for (mut t, known) in known.map(|t| (Learnt { good: false, ..t }, true)).into_iter().chain(ways) { {
+        if !known { for _ in 0..5 {
             let (p, sure, level, _) = hear(&t, 0.6, 0x3e1d);
             t.level = (t.level * 0.12 / level.max(1e-5) as f32).clamp(1e-3, 60.0);
             if sure < 0.6 || cents(p, f).abs() > 300.0 { break; }
             t.ratio = [(t.ratio[1] * (f / p).clamp(0.94, 1.07)).clamp(if plan(kind).way == Way::Lips { 0.88 } else { 0.8 }, if plan(kind).way == Way::Lips { 1.06 } else { 1.25 }); 3];
             if (f / p).log2_s().abs() < 0.001 { break; }
-        }
+        } }
         // The player bends soft and hard notes back to their pitch.
-        if !organ { for (i, v) in [(0, 0.2), (2, 1.0)] { let (p, sure, ..) = hear(&t, v, 0x3e1d); let off = f / p; if sure > 0.95 && cents(p, f).abs() < 60.0 { t.ratio[i] *= off; } } }
+        if !organ && !known { for (i, v) in [(0, 0.2), (2, 1.0)] { let (p, sure, ..) = hear(&t, v, 0x3e1d); let off = f / p; if sure > 0.95 && cents(p, f).abs() < 60.0 { t.ratio[i] *= off; } } }
         let mut wrong = 0.0;
         for (v, seed) in [(0.2, 1), (0.6, 2), (0.6, 3), (1.0, 4), (0.4, 5), (0.8, 6), (0.7, 7), (0.9, 8), (1.15, 9), (1.15, 10), (1.15, 11)] {
             // A jet is blown harder than it ever will be, so that it keeps away from the jump to the octave.
@@ -98,6 +115,29 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             let (p, sure, level, unsteady) = hear(&t, v, 0x77 * seed);
             let ideal = 0.12 * ((v - 0.6) * 2.0).exp2_s();
             wrong += unsteady + cents(p, f).abs().min(1000.0) + (cents(p, f).abs() - 6.0).max(0.0) * 40.0 + (0.97 - sure).max(0.0) * 600.0 + ((level.max(1e-5) / ideal).log2_s().abs() - 1.0).max(0.0) * 60.0;
+        }
+        // A note must end in time, and come back from a bend.
+        if plan(kind).way == Way::Reed {
+            // Let go right after a slur it has to end as soon as the sound checks ask.
+            // Every key is made equally loud in the end, so the note itself, and not its neighbour with the settings of this one, says how loud a held note is.
+            let held = { let mut w = new(kind, rate); w.plain = true; w.note(&t, 0.7, false); listen(&mut w, 0.3); rms(&listen(&mut w, 0.2)) };
+            for after in [0.03, 0.06] {
+                if wrong >= best.0 || midi + 2 > top(kind) { break; }
+                let (modes, at) = shape(kind, (midi + 2) as f64); let mut w = new(kind, rate); w.plain = true;
+                // From the neighbour as it is really played, if it is known.
+                let before = crate::table::learnt(kind, (midi + 2) as f64, rate).filter(|n| n.midi == midi + 2).unwrap_or(Learnt { midi: midi + 2, modes, at, ..t });
+                w.note(&before, 0.7, false); listen(&mut w, 0.5); w.note(&t, 0.7, true); listen(&mut w, after); w.off();
+                listen(&mut w, 0.08); if rms(&listen(&mut w, 0.06)) > held * 0.094 { wrong += 200.0; }
+            }
+            for (v, by) in [(0.1, 2.0), (0.1, -2.0), (0.6, 2.0), (0.6, -2.0)] {
+                if wrong >= best.0 { break; }
+                let mut w = new(kind, rate); w.plain = true; w.note(&t, v, false); listen(&mut w, 0.3); glide(&mut w, v, 0.0, by); listen(&mut w, 0.1);
+                // Within the range of the instrument it also has to arrive.
+                let there = pitch_check::judge(&listen(&mut w, 0.25), rate, midi as f64 + by);
+                if midi + by as i32 <= top(kind) && there.fault.is_some() { wrong += 200.0; }
+                glide(&mut w, v, by, 0.0); listen(&mut w, 0.15);
+                if pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+            }
         }
         // A reed starts in another register now and then, by the chance of its breath: only many attacks show how often.
         if plan(kind).way == Way::Reed { for i in 0..REEDS {
@@ -126,6 +166,45 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
             let (p, sure) = pitch(&x, rate, f);
             if sure < 0.97 || cents(p, f).abs() > 9.0 { wrong += 30.0; strays += 1; }
         }
+        // Too little breath does not move a reed at all. The softest note must still speak, and not an octave
+        // higher now and then, so the player finds a way with enough of it.
+        if plan(kind).way == Way::Reed { for (v, seed) in [(0.3, 53)].into_iter().chain((60..60 + SOFT).map(|s| ([0.03, 0.1, 0.2][s as usize % 3], s))) {
+            if wrong >= best.0 { break; }
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * seed); w.note(&t, v, false);
+            let x: Vec<f32> = (0..(0.7 * rate) as usize).map(|_| w.next()).collect(); let x = &x[(0.3 * rate) as usize..];
+            // Judged moment by moment, as the sound checks do: it must not reach its pitch late either.
+            if rms(x) < 0.12 * ((v - 0.6) * 2.0).exp2_s() / 2.5 || pitch_check::judge(x, rate, midi as f64).fault.is_some() { wrong += 200.0; }
+        } }
+        // A scoop rises to the note while the note still begins.
+        if plan(kind).way == Way::Reed { for i in 0..SCOOP {
+            if wrong >= best.0 { break; }
+            let (v, by, rise) = ([0.4, 0.7, 0.9][i as usize % 3], [-5.0f64, -2.0][i as usize / 3 % 2], [0.05, 0.1, 0.3][i as usize / 6 % 3]); if midi + (by as i32) < bottom(kind) { continue; }
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (900 + i)); w.note(&t, v, false); let steps = (rise * rate / 64.0) as usize;
+            for s in 0..=steps { w.lead(v, (by * (1.0 - s as f64 / steps as f64) / 12.0).exp2_s(), 64); for _ in 0..64 { w.next(); } }
+            listen(&mut w, 0.4); if pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+        } }
+        // A note may begin bent, from silence or soon after another one that did.
+        if plan(kind).way == Way::Reed { for i in 0..BENT {
+            if wrong >= best.0 { break; }
+            let (v, by) = ([0.1, 0.3, 0.4, 0.5, 0.6][i as usize % 5], [-7.0f64, -5.0, -2.0, 2.0][i as usize / 5 % 4]); let to = midi + by as i32;
+            let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (500 + i));
+            for again in 0..=i / 20 % 2 {
+                if again > 0 { w.off(); listen(&mut w, 0.2); }
+                // The bend waits until the tongue has stopped the note before.
+                w.note(&t, v, false); w.next(); while !w.lead(v, (by / 12.0).exp2_s(), 64) { w.next(); } listen(&mut w, 0.5);
+                let there = pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64 + by); w.lead(v, 1.0, 64); listen(&mut w, 0.3);
+                if to <= top(kind) && (to >= bottom(kind) || by >= -2.0) && there.fault.is_some() || pitch_check::judge(&listen(&mut w, 0.3), rate, midi as f64).fault.is_some() { wrong += 200.0; }
+            }
+        } }
+        // A note that is held must stay what it is. This takes the longest, so it comes last, for those that can do all the rest.
+        if plan(kind).way == Way::Reed {
+            for i in 0..HELD {
+                let v = [0.1, 0.3, 0.5, 0.7, 0.85, 1.0][i as usize % 6];
+                if wrong >= best.0 { break; }
+                let mut w = new(kind, rate); w.plain = true; w.rng = Rng::new(0x77 * (200 + i)); w.note(&t, v, false); listen(&mut w, 1.0);
+                if (0..4).any(|_| pitch_check::judge(&listen(&mut w, 0.5), rate, midi as f64).fault.is_some()) { wrong += 200.0; }
+            }
+        }
         if wrong < best.0 { best = (wrong, t); }
         if best.0 < 90.0 && strays == 0 { best.1.good = true; return best.1; }
     } }
@@ -133,6 +212,8 @@ fn learn_to_hit(kind: Kind, rate: f64, midi: i32) -> Learnt {
     best.1
 }
 
+/// Forgets what is in the table of the product, and looks for the best way to play every note again.
+pub static FRESH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What was practised in this run, so that the checks do not practise it again for each player.
 static KNOWN: std::sync::Mutex<Vec<(Kind, u64, Learnt)>> = std::sync::Mutex::new(vec![]);
 
@@ -144,7 +225,7 @@ static KEPT: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new(
 pub fn remember() {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
-    [include_str!("wind.rs"), include_str!("bore.rs"), include_str!("practise.rs"), include_str!("kinds.rs"), include_str!("tube.rs"), include_str!("same.rs"), include_str!("half.rs"),
+    [include_str!("../winds.txt"), include_str!("wind.rs"), include_str!("bore.rs"), include_str!("practise.rs"), include_str!("kinds.rs"), include_str!("tube.rs"), include_str!("same.rs"), include_str!("half.rs"),
         include_str!("sine.rs"), include_str!("tanh.rs"), include_str!("wind/four.rs"),
         include_str!("../../plucked-string-core/src/math.rs"), include_str!("../../plucked-string-core/src/simd.rs"),
         include_str!("../../../tools/pitch-check/src/lib.rs"), include_str!("../../../Cargo.lock").split("name = \"libm\"").nth(1).and_then(|s| s.split("[[").next()).unwrap_or("")].hash(&mut h);

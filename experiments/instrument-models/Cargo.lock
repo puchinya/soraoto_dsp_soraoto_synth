@@ -188,7 +188,6 @@ dependencies = [
  "soraoto-synth-fretted",
  "soraoto-synth-grand-piano",
  "soraoto-synth-instruments",
- "soraoto-synth-physical",
 ]
 
 [[package]]
@@ -231,13 +230,6 @@ dependencies = [
  "libm",
  "pitch-check",
  "plucked-string-core",
- "soraoto-dsp",
-]
-
-[[package]]
-name = "soraoto-synth-physical"
-version = "0.1.1"
-dependencies = [
  "soraoto-dsp",
 ]
 

@@ -1,6 +1,6 @@
 # アコースティックギターの物理モデル・数理仕様書
 
-- **対象**: `acoustic-guitar-core`（音源モデル9 `acoustic_guitar`）
+- **対象**: `acoustic-guitar-core`（音源モデル2 `acoustic_guitar`）
 - **関連文書**: [ドキュメント目次](../README.md) / [アコースティックギターの音源仕様書](acoustic-guitar-engine-spec.md) / [作り込みの範囲](acoustic-guitar-scope-spec.md) / [実装・最適化設計書](../design/plucked-string-design.md)
 
 本書はアコースティックギターの音源が満たすべき物理モデリング構造と、各音響モジュールの数理仕様（WHAT）を定義する。具体的な実装構成・最適化・ソースファイル配置（HOW）は [実装・最適化設計書](../design/plucked-string-design.md) を参照。

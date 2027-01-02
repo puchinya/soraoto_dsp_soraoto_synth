@@ -71,11 +71,11 @@ MODELS = "crates/instruments/"
 # The model that each sound is played on.
 PLAYED = {
     "violin": "violin viola cello contrabass strings_wide tremolo_strings",
-    "wind": "clarinet oboe bassoon alto_sax tenor_sax concert_flute piccolo recorder shakuhachi pan_flute trumpet trombone french_horn tuba brass_pop church_organ",
+    "wind": "clarinet oboe bassoon alto_sax tenor_sax sax_warm concert_flute flute_air piccolo recorder shakuhachi pan_flute trumpet trombone french_horn tuba brass_pop church_organ",
     "free": "accordion harmonica",
     "plucked": "harp_glass harpsichord koto shamisen sitar clavinet pizzicato_strings",
-    "bars": "ep_keys celesta kalimba music_box marimba xylophone vibraphone glockenspiel",
-    "voice": "vocal_ah choir_aah",
+    "bars": "ep_keys ep_bell celesta kalimba music_box marimba xylophone vibraphone glockenspiel",
+    "voice": "vocal_ah choir_aah choir_ooh",
 }
 
 

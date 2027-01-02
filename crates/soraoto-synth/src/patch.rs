@@ -1,7 +1,6 @@
 //! What all voices derive from the parameters, computed once while they stand still.
 use crate::index as p;
 use soraoto_dsp::simd::F32x4;
-use soraoto_synth_physical::{Bowed, Brass, Ensemble, Flute, Model, Pluck, Reed, Tine, Vocal};
 
 pub use soraoto_dsp::math::{exp, exp2, exp2x4};
 
@@ -110,30 +109,8 @@ pub struct Route {
 #[derive(Copy, Clone)]
 pub enum Source {
     Wavetable,
-    String(Pluck),
     /// The strings belong to the instrument. A voice only adds the noise of its hammer.
     Piano,
-    Model(Model),
-}
-
-impl Source {
-    pub fn new(v: &Values, rate: f32) -> Self {
-        /// The settings of a model follow each other in the descriptor, in the order in which the model takes them.
-        fn from<const N: usize>(v: &Values, first: usize) -> [f32; N] {
-            core::array::from_fn(|i| v[first + i])
-        }
-        Self::Model(match v[p::ENGINE_MODEL] as u8 {
-            0 => return Self::Wavetable,
-            1 => return Self::String(Pluck::new(from(v, p::PLUCK_PICK_POSITION), rate)),
-            2 => Model::Tine(Tine::new(from(v, p::TINE_HAMMER_HARDNESS), rate)),
-            3 => Model::Bowed(Bowed::new(from(v, p::BOW_PRESSURE), rate)),
-            4 => Model::Flute(Flute::new(from(v, p::FLUTE_BREATH_PRESSURE), rate)),
-            5 => Model::Reed(Reed::new(from(v, p::REED_BREATH_PRESSURE), rate)),
-            6 => Model::Brass(Brass::new(from(v, p::BRASS_BREATH_PRESSURE), rate)),
-            8 => return Self::Piano,
-            _ => Model::Vocal(Vocal::new(from(v, p::VOCAL_GLOTTAL_TENSION), rate)),
-        })
-    }
 }
 
 #[derive(Copy, Clone)]
@@ -152,10 +129,6 @@ pub struct Patch {
     detune: Detune,
     pub groups: usize,
     pub unison: f32,
-    /// The players of a physical model, whether there are several, and how far each strays in semitones.
-    pub ensemble: Ensemble,
-    pub players: bool,
-    pub stray: f32,
     pub sub_ratio: f32,
     pub noise_smoothing: f32,
     pub routes: [Route; 4],
@@ -176,19 +149,10 @@ impl Patch {
                 route_count += 1;
             }
         }
-        let source = Source::new(v, rate);
-        // One hammer strikes a tine, and one string is plucked. Breath, bow and voice can be many.
-        let count = match source {
-            Source::Model(Model::Tine(_)) => 1,
-            Source::Model(_) => v[p::UNISON_VOICES] as usize,
-            _ => 1,
-        };
+        let source = if v[p::ENGINE_MODEL] == crate::PIANO { Source::Piano } else { Source::Wavetable };
         let straight = matches!(source, Source::Piano);
         Self {
             source,
-            ensemble: Ensemble::new(count, v[p::STEREO_SPREAD]),
-            players: count > 1,
-            stray: v[p::UNISON_DETUNE] * 0.005,
             rate,
             period: 1.0 / rate,
             amp: Envelope::new([p::AMP_ATTACK, p::AMP_DECAY, p::AMP_SUSTAIN, p::AMP_RELEASE].map(|i| v[i]), rate, straight),

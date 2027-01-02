@@ -23,7 +23,7 @@
 python3 tools/check_sounds.py
 ```
 
-- `crates/instruments`の41音色に、2章の検査をまとめてかけ、音色ごとにPASSかFAILを出す。1件でも不合格か未実行があれば、終了コード1で終わる。名前を渡すと、その音色だけを調べる。
+- `crates/instruments`の45音色に、2章の検査をまとめてかけ、音色ごとにPASSかFAILを出す。1件でも不合格か未実行があれば、終了コード1で終わる。名前を渡すと、その音色だけを調べる。
 - 基準を超えても欠陥ではないものは、`experiments/instrument-models/exceptions.json`に、音色、項目、その音色だけの上限、理由を書く。表にない超過、表の上限を超えたもの、不要になった例外は、不合格になる。
 - 判定できなかった音色、途中で止まった道具、有限でない値は、音色ごとに不合格にする。曲の中で単独で鳴る音がない音色は、最後に一覧で示す。
 - 直せていない欠陥は例外にしない。FAILのまま記録する。
@@ -84,7 +84,7 @@ python3 tools/compare_versions.py probe.rs main .
 
 ## 2. 全部の音にかける検査
 
-楽器とモデルの種類によらない。「モデル」は`crates/instruments`の41の楽器を`experiments/instrument-models/`の道具で直接鳴らした音、「製品」はプラグインの全プリセットと全モデルを指す。
+楽器とモデルの種類によらない。「モデル」は`crates/instruments`の45音色を`experiments/instrument-models/`の道具で直接鳴らした音、「製品」はプラグインの全プリセットと全モデルを指す。
 
 | 検査 | 分かること | モデル | 製品 |
 | --- | --- | --- | --- |
@@ -119,7 +119,6 @@ python3 tools/compare_versions.py probe.rs main .
 | クロマチックパーカッション、エレピ、フリーリード | `probe_struck` | 音程、周期性、立ち上がり、明るさ、最大値 |
 | 撥弦と声 | `probe_rest` | 音程、周期性、立ち上がり、明るさ、声の共鳴 |
 | 複数の奏者、広がりのある音 | `width` | 帯域ごとの左右の似かたと、倍音の間の雑音 |
-| `crates/physical`のモデル | `cargo test -p soraoto-synth-physical` | 音程、発音、ベロシティ、奏者の配置 |
 | ギターとベースの仲間 | 各`crates/*-core`の単体試験と`*probe` | 音程、休止、奏法、部分音、減衰 |
 | ギターとベースの仲間 | `tools/instrument-demos`を変更の前後で | 変えていない楽器の音が変わらないこと |
 | ギターとベースの仲間の試作 | `experiments/string-method/*load.mjs` | 弦の計算方式ごとの負荷 |

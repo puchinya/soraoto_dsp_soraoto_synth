@@ -1,6 +1,6 @@
 # 弦、管、声、鍵盤打楽器の仕様
 
-- 対象: Soraoto Synthの音源モデル18〜26。`solo_strings` `string_section` `woodwind` `orchestral_brass` `pipe_organ` `free_reed` `plucked_string` `chromatic_percussion` `singer`
+- 対象: Soraoto Synthの音源モデル11〜19。`solo_strings` `string_section` `woodwind` `orchestral_brass` `pipe_organ` `free_reed` `plucked_string` `chromatic_percussion` `singer`
 - 位置づけ: [`soraoto-synth-spec.md`](soraoto-synth-spec.md)に付随する規範
 - 設計: [本格物理モデルの設計と検討の記録](../design/full-physical-models-design.md)
 - 音の評価: [本格物理モデルの評価](../design/full-physical-models-evaluation.md)
@@ -48,8 +48,9 @@
 - `pipe_organ`以外は、最初のパラメータ`*_model`（`string_section`では`string_section_technique`）で楽器を選ぶ。演奏中に替えると、鳴っている音を止めて替える。
 - どのモデルにも、`chorus_*`、`saturation`、`output_width`、`master_gain`が効く。
 - エンベロープ、フィルター、LFO、変調の経路、発音方式、ユニゾン、音符ごとのパンは効かない。
+- `woodwind_breath`は息の音の量で、1がその楽器の普通の量である。変えても、音程と倍音は変わらない。`chromatic_percussion_hardness`はマレットやハンマーの硬さで、1がその楽器の普通の硬さである。範囲は0.6〜16とし、どちらの端でも、隣の鍵との音量の差は6 dB以下、一番小さい鍵も中央値から10 dB以内にする。
 - オルガンのストップを0にすると、次の音からその管に風を送らない。
-- 鳴っている間にストップ、母音、ビブラートを変えても、クリックは出ず、新しい値へ滑らかに移る。
+- 鳴っている間にストップ、母音、ビブラート、息の音の量を変えても、クリックは出ず、新しい値へ滑らかに移る。
 
 ## 5. 適合
 

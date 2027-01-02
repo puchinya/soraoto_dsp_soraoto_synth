@@ -4,13 +4,7 @@ ui SoraotoSynth {
   theme { background: "#17191d"  surface: "#212429"  text: "#e9ecf0"  accent: "#e8b04a" }
   // The color of the knobs says which type it is on the page of its sound, and what they do on the other pages.
   style wave { image: "knob.webp"  frames: 61  color: "#4cc2ff" }
-  style plucked { image: "knob.webp"  frames: 61  color: "#f2b13c" }
-  style struck { image: "knob.webp"  frames: 61  color: "#ff8a5c" }
-  style bowed { image: "knob.webp"  frames: 61  color: "#e0685a" }
-  style flute { image: "knob.webp"  frames: 61  color: "#7fd6c2" }
-  style reed { image: "knob.webp"  frames: 61  color: "#d3b04a" }
   style brass { image: "knob.webp"  frames: 61  color: "#ffd45e" }
-  style vocal { image: "knob.webp"  frames: 61  color: "#ef86bd" }
   style grand { image: "knob.webp"  frames: 61  color: "#dfe4ec" }
   style guitar { image: "knob.webp"  frames: 61  color: "#f0a63a" }
   style electric { image: "knob.webp"  frames: 61  color: "#ff7a6b" }
@@ -39,11 +33,8 @@ ui SoraotoSynth {
       source: "サウンド" filter: "フィルタ" motion: "モジュレーション" space: "エフェクト" play: "演奏" stroke: "ストラム" body: "ボディ / 弦" mic: "マイク / 出力"
       osc_a: "オシレータ A" osc_b: "オシレータ B" more: "サブ / ノイズ" cross: "クロスモジュレーション" unison: "ユニゾン" players: "アンサンブル"
       position: "ウェーブ" level: "レベル" warp: "ワープ" semitones: "セミトーン" detune: "デチューン" sub: "サブ" octave: "オクターブ" noise: "ノイズ" color: "ノイズカラー" pulse: "パルス幅" fm: "FM" fm_from: "FMソース" ring: "リング" sync: "シンク" ratio: "シンクレシオ" bend: "フェイズ歪み" voices: "ボイス数" spread: "ステレオ幅" phase: "ランダム位相"
-      string: "ストリング" bow: "ボウ" breath: "ブレス" pipe: "ボア" lips: "リップ" throat: "声帯" mouth: "フォルマント" resonance: "ボディ" hammer: "ハンマー" pickup: "ピックアップ" board: "響板" pedals: "ペダル"
-      pick: "ピック位置" hardness: "ハードネス" damping: "ダンピング" stiff: "スティフネス" size: "サイズ" mix: "ミックス" sympathetic: "共鳴弦" loss: "ブリッジロス" decay: "ディケイ" drive: "ドライブ" bell: "ベル" knock: "ボディ"
-      pressure: "プレッシャー" speed: "スピード" place: "ポジション" friction: "フリクション" rosin: "ロジンノイズ"
-      jet: "ジェット" mouthpiece: "アンブシュア" air: "ブレスノイズ" bore: "ボアロス" end: "管端反射" reed: "リードの硬さ" gap: "リード開度" cone: "ボア形状" bells: "ベルロス" tension: "テンション" mass: "マス" cup: "マウスピース" flare: "ベルフレア"
-      open: "声門開度" breathy: "ブレス" vowel: "母音" shift: "シフト" width: "バンド幅" third: "フォルマント 3" fourth: "フォルマント 4" chest: "チェスト" nose: "ネイザル"
+      string: "ストリング" breath: "ブレス" hammer: "ハンマー" pickup: "ピックアップ" board: "響板" pedals: "ペダル"
+      pick: "ピック位置" hardness: "ハードネス" damping: "ダンピング" stiff: "スティフネス" size: "サイズ" mix: "ミックス" sympathetic: "共鳴弦" drive: "ドライブ" vowel: "母音"
       noises: "ハンマーノイズ" strings: "ユニゾン弦" harmonic: "非調和度" stereo: "ステレオ幅" sustain: "サステイン" sostenuto: "ソステヌート"
       cutoff: "カットオフ" kind: "タイプ" peak: "レゾナンス" follow: "キートラック" by_velocity: "ベロシティ" by_pressure: "プレッシャー" amount: "アマウント" both: "ステレオ" shape: "フィルタエンベロープ"
       loudness: "アンプエンベロープ" first: "LFO 1" second: "LFO 2" rate: "レート" to_pitch: "ピッチ" to_bright: "カットオフ" to_wave: "ウェーブ" to_position: "ティンバー" chance: "ボイスバリエーション" drift: "ドリフト" own: "LFOスプレッド" ageing: "経時変化" timbres: "ティンバー" places: "パン"
@@ -64,11 +55,8 @@ ui SoraotoSynth {
       source: "Source" filter: "Filter" motion: "Motion" space: "Space" play: "Playing" stroke: "Strum" body: "Body & strings" mic: "Mics & output"
       osc_a: "Oscillator A" osc_b: "Oscillator B" more: "More sources" cross: "Cross modulation" unison: "Unison" players: "Players"
       position: "Wave" level: "Level" warp: "Warp" semitones: "Semitones" detune: "Detune" sub: "Sub" octave: "Octave" noise: "Noise" color: "Noise color" pulse: "Pulse width" fm: "FM" fm_from: "FM from" ring: "Ring" sync: "Sync" ratio: "Sync ratio" bend: "Phase bend" voices: "Voices" spread: "Spread" phase: "Phase"
-      string: "String" bow: "Bow" breath: "Breath" pipe: "Pipe" lips: "Lips" throat: "Vocal folds" mouth: "Mouth" resonance: "Body" hammer: "Hammer" pickup: "Pickup" board: "Soundboard" pedals: "Pedals"
-      pick: "Pick position" hardness: "Hardness" damping: "Damping" stiff: "Stiffness" size: "Size" mix: "Mix" sympathetic: "Sympathetic" loss: "Bridge loss" decay: "Decay" drive: "Drive" bell: "Bell" knock: "Body"
-      pressure: "Pressure" speed: "Speed" place: "Position" friction: "Friction" rosin: "Rosin"
-      jet: "Jet" mouthpiece: "Embouchure" air: "Air noise" bore: "Bore loss" end: "End" reed: "Stiffness" gap: "Opening" cone: "Cone" bells: "Bell loss" tension: "Tension" mass: "Mass" cup: "Mouthpiece" flare: "Flare"
-      open: "Open" breathy: "Breathy" vowel: "Vowel" shift: "Formants" width: "Width" third: "Formant 3" fourth: "Formant 4" chest: "Chest" nose: "Nose"
+      string: "String" breath: "Breath" hammer: "Hammer" pickup: "Pickup" board: "Soundboard" pedals: "Pedals"
+      pick: "Pick position" hardness: "Hardness" damping: "Damping" stiff: "Stiffness" size: "Size" mix: "Mix" sympathetic: "Sympathetic" drive: "Drive" vowel: "Vowel"
       noises: "Knock" strings: "Unison" harmonic: "Inharmonic" stereo: "Width" sustain: "Sustain" sostenuto: "Sostenuto"
       cutoff: "Cutoff" kind: "Type" peak: "Resonance" follow: "Keytrack" by_velocity: "Velocity" by_pressure: "Pressure" amount: "Amount" both: "Stereo" shape: "Filter envelope"
       loudness: "Loudness" first: "LFO 1" second: "LFO 2" rate: "Rate" to_pitch: "To pitch" to_bright: "To cutoff" to_wave: "To wave" to_position: "Timbre to wave" chance: "Voice variation" drift: "Drift" own: "Own LFO" ageing: "Ageing" timbres: "Timbre" places: "Panning"
@@ -521,6 +509,7 @@ ui SoraotoSynth {
           gap: 14
           select woodwind_model { label: @kind_of }
           knob woodwind_vibrato { style: winds  size: large  label: @vibrato }
+          knob woodwind_breath { style: winds  size: large  label: @breath }
         }
         note @say_line
       }
@@ -596,6 +585,7 @@ ui SoraotoSynth {
         row {
           gap: 14
           select chromatic_percussion_model { label: @kind_of }
+          knob chromatic_percussion_hardness { style: mallet  size: large  label: @hardness }
           knob chromatic_percussion_motor { style: mallet  size: large  label: @motor }
           toggle sustain_pedal { label: @sustain }
         }
@@ -652,44 +642,6 @@ ui SoraotoSynth {
               group { title: @unison  grow: 1  row { number unison_voices { label: @voices } knob unison_detune { style: wave  label: @detune } knob stereo_spread { style: wave  label: @spread } knob phase_random { style: wave  label: @phase } } }
             }
             group { title: @cross  row { knob fm_amount { style: wave  label: @fm } select fm_source { label: @fm_from } knob ring_mix { style: wave  label: @ring } knob hard_sync { style: wave  label: @sync } knob sync_ratio { style: wave  label: @ratio } knob phase_distortion { style: wave  label: @bend } } }
-          } else when engine_model == pluck {
-            group { title: @string  row { gap: 10  knob pluck_pick_position { style: plucked  size: large  label: @pick } knob pluck_hardness { style: plucked  size: large  label: @hardness } knob pluck_damping { style: plucked  label: @damping } knob pluck_dispersion { style: plucked  label: @stiff } knob pluck_bridge_loss { style: plucked  label: @loss } } }
-            group { title: @resonance  row { gap: 10  knob pluck_body_size { style: plucked  label: @size } knob pluck_body_mix { style: plucked  label: @mix } knob pluck_sympathetic { style: plucked  label: @sympathetic } } }
-          } else when engine_model == tine {
-            group { title: @hammer  row { gap: 10  knob tine_hammer_hardness { style: struck  size: large  label: @hardness } knob tine_decay { style: struck  label: @decay } knob tine_stiffness { style: struck  label: @harmonic } } }
-            row {
-              gap: 12  align: stretch
-              group { title: @pickup  grow: 1  row { knob tine_pickup_position { style: struck  label: @place } knob tine_pickup_drive { style: struck  label: @drive } } }
-              group { title: @resonance  grow: 1  row { knob tine_body { style: struck  label: @knock } knob tine_bell_mix { style: struck  label: @bell } } }
-            }
-          } else when engine_model == bowed {
-            group { title: @bow  row { gap: 10  knob bow_pressure { style: bowed  size: large  label: @pressure } knob bow_velocity { style: bowed  size: large  label: @speed } knob bow_position { style: bowed  label: @place } knob bow_friction { style: bowed  label: @friction } knob bow_rosin_noise { style: bowed  label: @rosin } } }
-            row {
-              gap: 12  align: stretch
-              group { title: @string  grow: 1  row { knob bow_string_damping { style: bowed  label: @damping } knob bow_string_stiffness { style: bowed  label: @stiff } } }
-              group { title: @resonance  grow: 1  row { knob bow_body_size { style: bowed  label: @size } knob bow_body_mix { style: bowed  label: @mix } knob bow_sympathetic { style: bowed  label: @sympathetic } } }
-            }
-            group { title: @players  row { gap: 10  number unison_voices { label: @players } knob unison_detune { style: bowed  label: @detune } knob stereo_spread { style: bowed  label: @spread } } }
-          } else when engine_model == flute {
-            group { title: @breath  row { gap: 10  knob flute_breath_pressure { style: flute  size: large  label: @pressure } knob flute_jet_ratio { style: flute  label: @jet } knob flute_embouchure { style: flute  label: @mouthpiece } knob flute_air_noise { style: flute  label: @air } } }
-            group { title: @pipe  row { gap: 10  knob flute_bore_loss { style: flute  label: @bore } knob flute_end_reflection { style: flute  label: @end } knob flute_body_size { style: flute  label: @size } knob flute_body_mix { style: flute  label: @mix } } }
-            group { title: @players  row { gap: 10  number unison_voices { label: @players } knob unison_detune { style: flute  label: @detune } knob stereo_spread { style: flute  label: @spread } } }
-          } else when engine_model == reed {
-            group { title: @breath  row { gap: 10  knob reed_breath_pressure { style: reed  size: large  label: @pressure } knob reed_stiffness { style: reed  label: @reed } knob reed_aperture { style: reed  label: @gap } knob reed_damping { style: reed  label: @damping } knob reed_noise { style: reed  label: @air } } }
-            group { title: @pipe  row { gap: 10  knob reed_bore_conicity { style: reed  label: @cone } knob reed_bell_loss { style: reed  label: @bells } knob reed_body_mix { style: reed  label: @mix } } }
-            group { title: @players  row { gap: 10  number unison_voices { label: @players } knob unison_detune { style: reed  label: @detune } knob stereo_spread { style: reed  label: @spread } } }
-          } else when engine_model == brass {
-            group { title: @lips  row { gap: 10  knob brass_breath_pressure { style: brass  size: large  label: @pressure } knob brass_lip_tension { style: brass  label: @tension } knob brass_lip_mass { style: brass  label: @mass } knob brass_lip_damping { style: brass  label: @damping } knob brass_air_noise { style: brass  label: @air } } }
-            group { title: @pipe  row { gap: 10  knob brass_mouthpiece { style: brass  label: @cup } knob brass_bore_flare { style: brass  label: @flare } knob brass_bell_loss { style: brass  label: @bells } knob brass_body_mix { style: brass  label: @mix } } }
-            group { title: @players  row { gap: 10  number unison_voices { label: @players } knob unison_detune { style: brass  label: @detune } knob stereo_spread { style: brass  label: @spread } } }
-          } else {
-            group { title: @mouth  row { gap: 10  knob vocal_vowel_morph { style: vocal  size: large  label: @vowel } knob vocal_formant_shift { style: vocal  size: large  label: @shift } knob vocal_formant_bandwidth { style: vocal  label: @width } knob vocal_formant_3 { style: vocal  label: @third } knob vocal_formant_4 { style: vocal  label: @fourth } } }
-            row {
-              gap: 12  align: stretch
-              group { title: @throat  grow: 1  row { knob vocal_glottal_tension { style: vocal  label: @tension } knob vocal_open_quotient { style: vocal  label: @open } knob vocal_breathiness { style: vocal  label: @breathy } } }
-              group { title: @resonance  grow: 1  row { knob vocal_chest { style: vocal  label: @chest } knob vocal_nasality { style: vocal  label: @nose } } }
-            }
-            group { title: @players  row { gap: 10  number unison_voices { label: @players } knob unison_detune { style: vocal  label: @detune } knob stereo_spread { style: vocal  label: @spread } } }
           }
           group { title: @loudness  envelope { style: moving  height: 90  attack: amp_attack  decay: amp_decay  sustain: amp_sustain  release: amp_release } }
         }

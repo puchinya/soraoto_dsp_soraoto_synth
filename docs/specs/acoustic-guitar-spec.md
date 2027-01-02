@@ -1,6 +1,6 @@
 # アコースティックギター仕様
 
-- 対象: Soraoto Synthの音源モデル9`acoustic_guitar`
+- 対象: Soraoto Synthの音源モデル2`acoustic_guitar`
 - 位置づけ: [`soraoto-synth-spec.md`](soraoto-synth-spec.md)に付随する規範
 - 設計: [アコースティックギターの設計](../design/acoustic-guitar-design.md)
 

@@ -11,14 +11,14 @@ fn range(name: &str) -> (i32, i32, bool, bool) {
     match name {
         "violin" => (55, 96, true, true), "viola" => (48, 84, true, true), "cello" => (36, 76, true, true), "contrabass" => (28, 60, true, true),
         "strings_wide" | "tremolo_strings" => (36, 91, true, true), "pizzicato_strings" => (36, 84, true, true),
-        "clarinet" => (50, 89, true, true), "oboe" => (58, 88, true, true), "bassoon" => (34, 72, true, true), "alto_sax" => (49, 80, true, true), "tenor_sax" => (44, 75, true, true),
-        "concert_flute" => (60, 93, true, true), "piccolo" => (74, 103, true, true), "recorder" => (72, 96, true, true), "shakuhachi" => (62, 86, true, true), "pan_flute" => (60, 91, true, true),
+        "clarinet" => (50, 89, true, true), "oboe" => (58, 88, true, true), "bassoon" => (34, 72, true, true), "alto_sax" => (49, 80, true, true), "tenor_sax" | "sax_warm" => (44, 75, true, true),
+        "concert_flute" | "flute_air" => (60, 93, true, true), "piccolo" => (74, 103, true, true), "recorder" => (72, 96, true, true), "shakuhachi" => (62, 86, true, true), "pan_flute" => (60, 91, true, true),
         "trumpet" => (54, 82, true, true), "trombone" => (40, 72, true, true), "french_horn" => (41, 77, true, true), "tuba" => (28, 58, true, true), "brass_pop" => (52, 79, true, true),
         "accordion" => (53, 89, true, true), "harmonica" => (60, 91, true, true), "church_organ" => (36, 91, false, true),
         "harp_glass" => (36, 91, true, false), "harpsichord" => (36, 84, false, true), "koto" => (43, 81, true, false), "shamisen" => (48, 79, true, false), "sitar" => (45, 77, true, false), "clavinet" => (36, 84, true, true),
-        "ep_keys" => (36, 91, true, true), "celesta" => (60, 103, true, true), "kalimba" => (53, 84, true, false), "music_box" => (65, 96, true, false),
+        "ep_keys" | "ep_bell" => (36, 91, true, true), "celesta" => (60, 103, true, true), "kalimba" => (53, 84, true, false), "music_box" => (65, 96, true, false),
         "marimba" => (45, 91, true, false), "xylophone" => (65, 103, true, false), "vibraphone" => (53, 89, true, true), "glockenspiel" => (79, 103, true, false),
-        "vocal_ah" => (45, 79, true, true), "choir_aah" => (40, 79, true, true), _ => panic!("{name}"),
+        "vocal_ah" => (45, 79, true, true), "choir_aah" | "choir_ooh" => (40, 79, true, true), _ => panic!("{name}"),
     }
 }
 const LONG: f64 = 1.0; const REST: f64 = 2.0;
@@ -149,7 +149,7 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
     // Every key, each time alone. Sections, choirs, organs and accordions are many pitches at once, so each of their players, pipes,
     // reeds and singers plays alone.
     let every = |loud: &[f64], step: usize| -> Vec<(i32, f64)> { loud.iter().flat_map(|v| (low..=high).step_by(step).map(|k| (k, *v))).collect() };
-    let many = ["strings_wide", "tremolo_strings", "brass_pop", "choir_aah", "church_organ", "accordion", "pizzicato_strings"].contains(&name);
+    let many = ["strings_wide", "tremolo_strings", "brass_pop", "choir_aah", "choir_ooh", "church_organ", "accordion", "pizzicato_strings"].contains(&name);
     let slurred_ones = matches!(audition::ALL.iter().find(|a| a.0 == name).unwrap().1, "擦弦" | "リード" | "フルート属" | "金管") && !many || name == "vocal_ah";
     let mut judged = 0; let mut alone: Vec<(i32, f64, f64)> = vec![];
     if many {
@@ -177,7 +177,7 @@ fn check(name: &str) -> Vec<(&'static str, Vec<String>)> {
         out.push(("a key only touched does not click", touched(name, low, high)));
         out.push(("slurs let go at once", slurs_released(name, low, high))); }
     // The tube of a voice must be as long at every rate, or the vowel is another.
-    if ["vocal_ah", "choir_aah"].contains(&name) { let f = |r: f32| Singers::new(r, true, 1).formants(0.0); let at = f(48000.0);
+    if ["vocal_ah", "choir_aah", "choir_ooh"].contains(&name) { let f = |r: f32| Singers::new(r, true, 1).formants(if name == "choir_ooh" { 2.0 } else { 0.0 }); let at = f(48000.0);
         out.push(("the same vowel at 44.1 and 96 kHz", [44100.0, 88200.0, 96000.0].into_iter().filter_map(|r| { let v = f(r); (0..3).any(|i| (v[i] as f64 / at[i] as f64 - 1.0).abs() > 0.05).then(|| format!("{:?} not {:?}@{r}", &v[..3], &at[..3])) }).collect())); }
     if touch { let v: Vec<_> = [0.15, 0.4, 0.7, 1.0].map(|v| (middle, v)).to_vec(); let l: Vec<f64> = notes(name, &v, 48000.0).iter().map(|(a, _)| db(rms(a))).collect();
         out.push(("louder with velocity", if l.windows(2).all(|w| w[1] > w[0]) { vec![] } else { vec![l.iter().map(|l| format!("{l:.0}")).collect::<Vec<_>>().join("/")] })); }
